@@ -221,6 +221,30 @@ body {
     display: none;
 }
 
+#editPresenceBody {
+    overflow-y: auto;
+}
+
+label[for="youtubeMusicStatus"] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: 12px;
+    padding-block: 9px;
+    font-size: 15px;
+}
+
+#youtubeMusicStatus {
+    padding: 2px 5px;
+    border: 1px solid rgb(149, 149, 149);
+    border-radius: 5px;
+    font: inherit;
+    font-size: 13px;
+    color: inherit;
+    background-color: rgb(70, 70, 70);
+    color-scheme: dark;
+}
+
 @keyframes flashOrangeAnim {
     50% {
         background-color: rgb(124, 87, 47);

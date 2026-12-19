@@ -294,6 +294,14 @@ function initializeDocument(tab) {
         handleSwitchStatusAndStorage(result.enableYouTubeMusic, status, null);
     });
 
+    const youtubeMusicStatus = document.getElementById("youtubeMusicStatus");
+    chrome.storage.sync.get("youtubeMusicStatus", function (result) {
+        youtubeMusicStatus.value = result.youtubeMusicStatus;
+        if (!youtubeMusicStatus.value) {
+            youtubeMusicStatus.value = "title";
+        }
+    });
+
     // ENABLE VIDEO BUTTON IN PRESENCE
     let enableVideoButtonLabel = document.getElementById("enableVideoButtonLabel");
     chrome.storage.sync.get("enableVideoButton", function (result) {
@@ -715,6 +723,11 @@ function handleEditPresenceChanges() {
             let status = enableYouTubeMusicLabel.querySelector("span.switchStatus");
             handleSwitchStatusAndStorage(status.innerHTML == "OFF", status, "enableYouTubeMusic");
         });
+    });
+
+    const youtubeMusicStatus = document.getElementById("youtubeMusicStatus");
+    youtubeMusicStatus.addEventListener("change", function () {
+        saveStorageKey("youtubeMusicStatus", youtubeMusicStatus.value);
     });
 
     // VIDEO BUTTON

@@ -20,10 +20,12 @@ const NORMAL_MESSAGE_DELAY = 1000;
 const LIVESTREAM_TIME_ID = -1;
 const UPDATE_PRESENCE_MESSAGE = "UPDATE_PRESENCE_DATA";
 const REQUIRED_NATIVE_VERSION = "1.7.0";
+const PRESENCE_TEXT_LIMIT = 128;
 
 let nativeVersionStatus = -2;
 let currentMessage = new Object();
 let previousMessage = new Object();
+const musicMetadataByTab = new Map();
 let lastUpdated = 9007199254740991;
 let isIdle = true;
 
@@ -42,6 +44,7 @@ let settings = {
 
     enableYouTube: true,
     enableYouTubeMusic: true,
+    youtubeMusicStatus: "title",
     enableVideoButton: true,
     enableChannelButton: true,
     enablePlayingIcon: true,
@@ -213,26 +216,29 @@ function getVideoId(url) {
 
 // CHECK WHETHER OR NOT VIDEO/CHANNEL TITLE OR VIDEO ID IS EXCLUDED
 
-function isExcluded(title, author, videoUrl) {
+function isExcludedText(text) {
+    if (!text) return false;
+    return settings.videoExclusionsList.includes(text) ||
+        settings.keywordExclusionsList.some(keyword => text.toLowerCase().includes(keyword.toLowerCase()));
+}
+
+function isExcluded({ title, author, videoId, applicationType, musicTitle, musicArtists, scriptId }, tabId = scriptId) {
     if (settings.enableExclusions == false) {
         return false;
     }
-    for (let i = 0; i < settings.videoExclusionsList.length; ++i) {
-        excludedVideoId = getVideoId(settings.videoExclusionsList[i]);
-        if (excludedVideoId && getVideoId(videoUrl) == excludedVideoId) {
-            return true;
+    const id = videoId?.split("&", 1)[0];
+    const fields = [title, author];
+    if (applicationType === "youtubeMusic") {
+        const known = musicMetadataByTab.get(tabId);
+        if (known && known.videoId === id) {
+            musicTitle ||= known.musicTitle;
+            musicArtists ||= known.musicArtists;
         }
-        if (title == settings.videoExclusionsList[i] || author == settings.videoExclusionsList[i]) {
-            return true;
-        }
+        if (musicTitle) fields.push(musicTitle);
+        if (musicArtists) fields.push(musicArtists);
     }
-    for (let i = 0; i < settings.keywordExclusionsList.length; ++i) {
-        let keyword = settings.keywordExclusionsList[i].toLowerCase();
-        if (title.toLowerCase().includes(keyword) || author.toLowerCase().includes(keyword)) {
-            return true;
-        }
-    }
-    return false;
+    return fields.some(isExcludedText) ||
+        Boolean(id && settings.videoExclusionsList.some(exclusion => getVideoId(exclusion) === id));
 }
 
 // CHECK WHETHER OR NOT VIDEO/CHANNEL TITLE OR VIDEO ID IS INCLUDED
@@ -274,6 +280,7 @@ chrome.runtime.onStartup.addListener(function () {
 // REMOVE ENABLEONTHISTAB WHEN TAB IS CLOSED
 
 chrome.tabs.onRemoved.addListener(function (tab) {
+    musicMetadataByTab.delete(tab);
     chrome.storage.sync.get("tabEnabledList", function (result) {
         let newTabEnabledList = result.tabEnabledList;
         if (tab in newTabEnabledList) {
@@ -307,14 +314,46 @@ function isApplicationTypeEnabled(applicationType) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.messageType == UPDATE_PRESENCE_MESSAGE && (sender.tab.id == currentMessage.scriptId || currentMessage.scriptId == null) && !isExcluded(message.title, message.author, message.videoId) && isIncluded(message.title, message.author, message.videoId) && isApplicationTypeEnabled(message.applicationType)) {
-        if (!(sender.tab.id in settings.tabEnabledList)) {
-            settings.tabEnabledList[sender.tab.id] = true;
+    if (message.messageType !== UPDATE_PRESENCE_MESSAGE) return;
+    // Keep exclusion checks stable if the player temporarily loses its byline or title.
+    const tabId = sender.tab.id;
+    if (message.applicationType === "youtubeMusic") {
+        const videoId = message.videoId?.split("&", 1)[0];
+        let known = musicMetadataByTab.get(tabId);
+        if (videoId?.length !== 11) {
+            // Unidentified samples can reveal an exclusion, never lift one.
+            if (known && isExcluded(message, tabId)) {
+                if (isExcludedText(message.musicTitle)) known.musicTitle = message.musicTitle;
+                if (isExcludedText(message.musicArtists)) known.musicArtists = message.musicArtists;
+                if (tabId === currentMessage.scriptId) idleCallback();
+            }
+            return;
         }
-        if (settings.tabEnabledList[sender.tab.id]) {
-            currentMessage.scriptId = sender.tab.id;
+        if (known?.videoId !== videoId) {
+            known = { videoId };
+            musicMetadataByTab.set(tabId, known);
+        }
+        if (message.musicTitle) known.musicTitle = message.musicTitle;
+        if (message.musicArtists) known.musicArtists = message.musicArtists;
+    } else {
+        musicMetadataByTab.delete(tabId);
+    }
+    if (currentMessage.scriptId != null && tabId !== currentMessage.scriptId) return;
+    if (isExcluded(message, tabId)) {
+        // Music metadata can reveal an exclusion after the first update.
+        if (tabId === currentMessage.scriptId) idleCallback();
+        return;
+    }
+    if (isIncluded(message.title, message.author, message.videoId) && isApplicationTypeEnabled(message.applicationType)) {
+        if (!(tabId in settings.tabEnabledList)) {
+            settings.tabEnabledList[tabId] = true;
+        }
+        if (settings.tabEnabledList[tabId]) {
+            currentMessage.scriptId = tabId;
             currentMessage.title = message.title;
             currentMessage.author = message.author;
+            currentMessage.musicTitle = message.musicTitle;
+            currentMessage.musicArtists = message.musicArtists;
             currentMessage.album = message.album;
             currentMessage.timeLeft = message.timeLeft;
             currentMessage.duration = message.duration;
@@ -339,35 +378,44 @@ const IDLE_DATA_OBJECT = {
 };
 
 function idleCallback() {
-    if (LOGGING) console.log("Idle data sent:\n    #*IDLE*#");
-    sendNativeMessage(IDLE_DATA_OBJECT);
+    if (!isIdle) {
+        if (LOGGING) console.log("Idle data sent:\n    #*IDLE*#");
+        sendNativeMessage(IDLE_DATA_OBJECT);
+    }
 
-    currentMessage.scriptId = null;
+    currentMessage = {};
     previousMessage = {};
     isIdle = true;
+}
+
+function truncatePresenceText(text, limit = PRESENCE_TEXT_LIMIT) {
+    // Drop a high surrogate if the limit splits a Unicode character.
+    return text.substring(0, limit).replace(/[\uD800-\uDBFF]$/, "");
 }
 
 // FOR 1.5.2 OR ABOVE, ALL PRESENCE DATA WILL BE HANDLED AND SENT IN THE EXTENSION UNDER presenceData. OTHER OBJECT KEY PAIRS ARE FOR BACKWARDS COMPATIBILITY
 
 function generatePresenceData() {
+    const isYouTubeMusic = currentMessage.applicationType == "youtubeMusic";
+    const author = isYouTubeMusic ? currentMessage.musicArtists || currentMessage.author : currentMessage.author;
     let stateData = "";
     let activityType = 3; // Activity: Watching
     if (currentMessage.timeLeft != LIVESTREAM_TIME_ID) {
-        stateData = settings.addByAuthor ? `by ${currentMessage.author}` : currentMessage.author;
+        stateData = settings.addByAuthor ? `by ${author}` : author;
     }
     else {
-        stateData = settings.addByAuthor ? `[LIVE] on ${currentMessage.author}` : currentMessage.author;
+        stateData = settings.addByAuthor ? `[LIVE] on ${author}` : author;
     }
 
     // large_text and details must be >1 char long, pad with zws
     let paddedTitle = currentMessage.title.padEnd(2, '\u200b');
-    let largeHoverText = (currentMessage.album ? currentMessage.album.padEnd(2, '\u200b') : paddedTitle).substring(0, 128);
+    let largeHoverText = truncatePresenceText(currentMessage.album ? currentMessage.album.padEnd(2, '\u200b') : paddedTitle);
 
     let assetsData = {
         large_image: "youtube3",
         large_text: largeHoverText
     };
-    if (currentMessage.applicationType == "youtubeMusic") {
+    if (isYouTubeMusic) {
         activityType = 2; // Activity: Listening
         
         if (settings.useThumbnailIcon) {
@@ -404,7 +452,7 @@ function generatePresenceData() {
 
     let buttonsData = [];
     if (settings.enableVideoButton && currentMessage.videoUrl) {
-        if (currentMessage.applicationType == "youtubeMusic") {
+        if (isYouTubeMusic) {
             buttonsData.push({
                 label: "Listen Along",
                 url: currentMessage.videoUrl
@@ -431,14 +479,32 @@ function generatePresenceData() {
     }
 
     let presenceData = {
-        details: paddedTitle.substring(0, 128),
-        state: stateData.substring(0, 128),
+        details: truncatePresenceText(paddedTitle),
+        state: truncatePresenceText(stateData),
         assets: assetsData,
         timestamps: timeStampsData,
         type: activityType,
     };
-    if (currentMessage.applicationType == "youtubeMusic") {
-        presenceData.status_display_type = 2; // Show song name as status instead of "YouTube Music"
+    if (isYouTubeMusic) {
+        presenceData.status_display_type = 2; // Use details for the member-list status.
+        if (settings.youtubeMusicStatus == "artist") {
+            presenceData.status_display_type = 1; // Use state for the member-list status.
+            presenceData.state = truncatePresenceText(author.padEnd(2, '\u200b'));
+        }
+        else if (settings.youtubeMusicStatus == "titleAndArtist") {
+            const separator = " - ";
+            let songTitle = currentMessage.musicTitle || currentMessage.title;
+            const artistPrefix = author + separator;
+            if (songTitle.startsWith(artistPrefix)) {
+                songTitle = songTitle.slice(artistPrefix.length).trimStart() || songTitle;
+            }
+            const textBudget = PRESENCE_TEXT_LIMIT - separator.length;
+            // Leave space for the artist even when the title is long.
+            const artistLimit = Math.max(Math.floor(textBudget / 2), textBudget - songTitle.length);
+            const statusArtist = truncatePresenceText(author, artistLimit);
+            const statusTitle = truncatePresenceText(songTitle, textBudget - statusArtist.length);
+            presenceData.details = statusTitle + separator + statusArtist;
+        }
     }
     if (buttonsData.length > 0) {
         presenceData.buttons = buttonsData;
@@ -473,7 +539,7 @@ function updateCallback() {
 
 let pipeInterval = setInterval(function () {
     let inclusionExclusionStatus = false;
-    if (!(Object.keys(currentMessage).length == 0) && (isExcluded(currentMessage.title, currentMessage.author, currentMessage.videoUrl) || !isIncluded(currentMessage.title, currentMessage.author, currentMessage.videoId))) {
+    if (!(Object.keys(currentMessage).length == 0) && (isExcluded(currentMessage) || !isIncluded(currentMessage.title, currentMessage.author, currentMessage.videoId))) {
         inclusionExclusionStatus = true;
     }
     let delaySinceUpdate = new Date().getTime() - lastUpdated;
@@ -491,7 +557,16 @@ let pipeInterval = setInterval(function () {
     if (previousMessage.timeLeft >= currentMessage.timeLeft && ((1000 * (previousMessage.timeLeft - currentMessage.timeLeft) < 2 * NORMAL_MESSAGE_DELAY) || (previousMessage.timeLeft == LIVESTREAM_TIME_ID && currentMessage.timeLeft != LIVESTREAM_TIME_ID))) {
         skipMessage = true;
     }
-    if (!(previousMessage.title == currentMessage.title && previousMessage.author == currentMessage.author && previousMessage.album == currentMessage.album && previousMessage.thumbnailUrl == currentMessage.thumbnailUrl && skipMessage)) {
+    const youtubeMusicStatus = currentMessage.applicationType == "youtubeMusic" ? settings.youtubeMusicStatus : null;
+    const musicTitle = youtubeMusicStatus == "titleAndArtist" ? currentMessage.musicTitle : null;
+    if (!(previousMessage.title == currentMessage.title &&
+        previousMessage.author == currentMessage.author &&
+        previousMessage.musicTitle == musicTitle &&
+        previousMessage.musicArtists == currentMessage.musicArtists &&
+        previousMessage.youtubeMusicStatus == youtubeMusicStatus &&
+        previousMessage.album == currentMessage.album &&
+        previousMessage.thumbnailUrl == currentMessage.thumbnailUrl &&
+        skipMessage)) {
         if (nativeVersionStatus < 0) {
             function getNativeVersion() {
                 sendNativeMessage({ getNativeVersion: true });
@@ -503,6 +578,9 @@ let pipeInterval = setInterval(function () {
 
     previousMessage.title = currentMessage.title;
     previousMessage.author = currentMessage.author;
+    previousMessage.musicTitle = musicTitle;
+    previousMessage.musicArtists = currentMessage.musicArtists;
+    previousMessage.youtubeMusicStatus = youtubeMusicStatus;
     previousMessage.album = currentMessage.album;
     previousMessage.timeLeft = currentMessage.timeLeft;
     previousMessage.thumbnailUrl = currentMessage.thumbnailUrl;

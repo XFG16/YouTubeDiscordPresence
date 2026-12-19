@@ -122,15 +122,13 @@ function sendDocumentData() {
     }
 }
 
-// EXTRACT ALBUM FROM YOUTUBE MUSIC DOM
-
-function extractAlbumFromDOM() {
-    if (!window.location.href.includes("music.youtube")) return null;
-    const byline =
-        document.querySelector('yt-formatted-string.byline.ytmusic-player-bar') ||
+function getMusicByline() {
+    return document.querySelector('yt-formatted-string.byline.ytmusic-player-bar') ||
         document.querySelector('.subtitle.ytmusic-player-bar yt-formatted-string.byline') ||
         document.querySelector('ytmusic-player-bar .byline');
+}
 
+function extractAlbumFromDOM(byline) {
     if (!byline) return null;
 
     const links = byline.querySelectorAll('a');
@@ -144,20 +142,44 @@ function extractAlbumFromDOM() {
 
 function handleYouTubeData() {
     let livestreamHTML = videoPlayer.querySelector(LIVESTREAM_ELEMENT_SELECTOR);
-    documentData.videoId = getVideoId(videoPlayer.getVideoUrl());
+    const videoId = getVideoId(videoPlayer.getVideoUrl());
+    documentData.videoId = videoId;
     documentData.applicationType = window.location.href.includes("music.youtube") ? "youtubeMusic" : "youtube";
-    documentData.album = extractAlbumFromDOM();
+    documentData.album = null;
+    documentData.musicTitle = null;
+    documentData.musicArtists = null;
+    if (documentData.applicationType == "youtubeMusic") {
+        const mediaMetadata = navigator.mediaSession?.metadata;
+        const trackTitle = document.querySelector('.title.ytmusic-player-bar, .ytmusicTrackInfoTitle');
+        documentData.musicTitle = trackTitle?.textContent.trim() || mediaMetadata?.title?.trim() || null;
+        const byline = getMusicByline();
+        const artistByline = byline || document.querySelector('.ytmusicTrackInfoByline');
+        const artistText = artistByline?.textContent.split("•", 1)[0];
+        documentData.musicArtists = artistText?.trim().replace(/\s+/g, " ") ||
+            mediaMetadata?.artist?.trim() || null;
+        if (videoId?.length !== 11) {
+            // Only send current exclusion fields while the player has no usable ID.
+            const { applicationType, musicTitle, musicArtists } = documentData;
+            window.dispatchEvent(new CustomEvent("SendToLoader", {
+                detail: { applicationType, videoId, musicTitle, musicArtists }
+            }));
+            return;
+        }
+        documentData.album = extractAlbumFromDOM(byline);
+    }
 
     documentData.thumbnailUrl = `https://i.ytimg.com/vi/${documentData.videoId}/mqdefault.jpg`;
 
     if (!livestreamHTML) {
-        getOEmbedJSON(documentData.videoId).then(data => { // TRY USING OEMBED FIRST
+        getOEmbedJSON(videoId).then(data => { // TRY USING OEMBED FIRST
+            if (documentData.videoId != videoId) return;
             documentData.title = data.title;
             documentData.author = data.author_name;
             documentData.channelUrl = data.author_url;
             getTimeData();
             sendDocumentData();
         }).catch(error => { // IF THAT DOESN'T WORK, USE SELECTORS
+            if (documentData.videoId != videoId) return;
             getLivestreamData();
             getTimeData();
             sendDocumentData();
