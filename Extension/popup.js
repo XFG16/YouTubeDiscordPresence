@@ -130,42 +130,56 @@ function addIeElement(text, key, isDocumentInitializing) {
 // SECTION 3: DOCUMENT INITIALIZATION AND INTERACTION
 // ==================================================
 
-// SET KNOWN VALUES WHEN POP.JS IS INITIALIZED
+function initializeDesktopStatus() {
+    const connectionWarning = document.getElementById("clientErrorContainer");
+    const versionWarning = document.getElementById("versionWarningContainer");
+    const desktopVersion = document.getElementById("desktopVersion");
+    const statusKeys = ["nativeVersion", "nativeVersionStatus", "isNativeConnected"];
 
-function initializeDocument(tab) {
-    // INCORRECT OS ERROR
-    chrome.runtime.getPlatformInfo(function(info) {
-        if (info.os != "win") {
+    chrome.storage.sync.get("minimizeVersionWarning", function (result) {
+        if (result.minimizeVersionWarning) {
+            versionWarning.querySelector(".minimizeBody").style.display = "none";
+            versionWarning.style.paddingBottom = "10px";
+            versionWarning.querySelector("span.returnBack").innerHTML = "+";
+        }
+    });
+
+    chrome.runtime.getPlatformInfo(function (info) {
+        const isWindows = info.os === "win";
+        if (!isWindows) {
             document.getElementById("osIncompatibleContainer").style.display = "block";
         }
-        else {
-            // NODE CONNECTION ERROR
-            chrome.storage.sync.get("isNativeConnected", function (result) {
-                if (result.isNativeConnected == false) {
-                    document.getElementById("clientErrorContainer").style.display = "block";
-                }
-                else {
-                    // VERSION WARNING ERROR - only show if native app is connected
-                    chrome.storage.sync.get("nativeVersionStatus", function (result) {
-                        if (result.nativeVersionStatus == -1) {
-                            let versionWarningContainer = document.getElementById("versionWarningContainer");
-                            let versionWarningMinimizeBody = versionWarningContainer.querySelector(".minimizeBody");
-                            let versionWarningReturnBack = versionWarningContainer.querySelector("span.returnBack");
-                            
-                            versionWarningContainer.style.display = "block";
-                            chrome.storage.sync.get("minimizeVersionWarning", function (result) {
-                                if (result.minimizeVersionWarning) {
-                                    versionWarningMinimizeBody.style.display = "none";
-                                    versionWarningContainer.style.paddingBottom = "10px";
-                                    versionWarningReturnBack.innerHTML = "+";
-                                }
-                            });
-                        }
-                    });
+
+        function refresh() {
+            chrome.storage.local.get(statusKeys, function (result) {
+                const connected = result.isNativeConnected;
+                connectionWarning.style.display = isWindows && connected === false ? "block" : "none";
+                versionWarning.style.display = isWindows && connected === true && result.nativeVersionStatus === -1
+                    ? "block" : "none";
+
+                if (result.nativeVersion) {
+                    desktopVersion.textContent = `Desktop: v${result.nativeVersion}`;
+                } else if (connected === true) {
+                    desktopVersion.textContent = "Desktop: Connected";
+                } else if (connected === false) {
+                    desktopVersion.textContent = "Desktop: Not connected";
+                } else {
+                    desktopVersion.textContent = "Desktop: Loading...";
                 }
             });
         }
+
+        chrome.storage.onChanged.addListener((changes, namespace) => {
+            if (namespace === "local" && statusKeys.some(key => key in changes)) refresh();
+        });
+        refresh();
     });
+}
+
+// SET KNOWN VALUES WHEN POP.JS IS INITIALIZED
+
+function initializeDocument(tab) {
+    initializeDesktopStatus();
 
     // FLASH EDIT PRESENCE
     chrome.storage.sync.get("flashEditPresence", function (result) {
@@ -363,19 +377,6 @@ function initializeDocument(tab) {
     const manifestData = chrome.runtime.getManifest();
     const extensionVersion = manifestData.version;
     document.getElementById("extensionVersion").textContent = `Extension: v${extensionVersion}`;
-
-    // Get desktop app version from storage
-    chrome.storage.sync.get(["nativeVersion", "nativeVersionStatus", "isNativeConnected"], function (result) {
-        const desktopVersionElement = document.getElementById("desktopVersion");
-        
-        if (result.nativeVersion) {
-            desktopVersionElement.textContent = `Desktop: v${result.nativeVersion}`;
-        } else if (result.isNativeConnected === true) {
-            desktopVersionElement.textContent = "Desktop: Connected";
-        } else if (result.isNativeConnected === false) {
-            desktopVersionElement.textContent = "Desktop: Not connected";
-        }
-    });
 }
 
 // HANDLE USER INTERACTIONS ON MAIN PAGE

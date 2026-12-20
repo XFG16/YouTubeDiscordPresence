@@ -30,7 +30,6 @@ function startBackground(settings = {}) {
     };
     runInNewContext(background, {
         chrome,
-        setTimeout: ignore,
         Date: class extends Date {
             constructor() { super(now); }
             static now() { return now; }

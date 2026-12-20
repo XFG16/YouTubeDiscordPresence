@@ -22,7 +22,7 @@ const UPDATE_PRESENCE_MESSAGE = "UPDATE_PRESENCE_DATA";
 const REQUIRED_NATIVE_VERSION = "1.7.0";
 const PRESENCE_TEXT_LIMIT = 128;
 
-let nativeVersionStatus = -2;
+let nativeVersionStatus = null;
 let currentMessage = new Object();
 let previousMessage = new Object();
 const musicMetadataByTab = new Map();
@@ -62,8 +62,6 @@ let settings = {
 }
 
 // MUST RUN EVERY TIME BACKGROUND.JS STARTS - INITIALIZES KEYS JUST IN CASE THEY WEREN'T INITIALIZED BEFORE
-// isNativeConnected is saved separately
-
 for (const key of Object.keys(settings)) {
     chrome.storage.sync.get(key, function (result) {
         if (result[key] == undefined) {
@@ -130,7 +128,7 @@ const handleNativeMessage = (message) => {
     if (!isNativeConnected) {
         isNativeConnected = true;
         previousMessage = {};
-        saveStorageKey("isNativeConnected", true);
+        chrome.storage.local.set({ isNativeConnected: true });
     }
 
     if (LOGGING && message.data) {
@@ -141,10 +139,12 @@ const handleNativeMessage = (message) => {
             console.log(`Received from application:\n    ${message.data}`);
         }
     }
-    else if (message.nativeVersion) {
-        nativeVersionStatus = versionCompare(message.nativeVersion, REQUIRED_NATIVE_VERSION);
-        saveStorageKey("nativeVersionStatus", nativeVersionStatus);
-        saveStorageKey("nativeVersion", message.nativeVersion);
+    else if (typeof message.nativeVersion === "string") {
+        const comparison = versionCompare(message.nativeVersion, REQUIRED_NATIVE_VERSION);
+        if (!Number.isNaN(comparison)) {
+            nativeVersionStatus = comparison;
+            chrome.storage.local.set({ nativeVersionStatus, nativeVersion: message.nativeVersion });
+        }
     }
     else if (Array.isArray(message.discordAccounts)) {
         if (!nativeSupportsDiscordAccounts) previousMessage = {};
@@ -167,9 +167,14 @@ function handleNativeDisconnect(port, error = null) {
     let portError = error || port.error || chrome.runtime.lastError;
     nativePort = null;
     isNativeConnected = false;
+    nativeVersionStatus = null;
     nativeSupportsDiscordAccounts = false;
-    chrome.storage.local.set({ discordAccounts: null });
-    saveStorageKey("isNativeConnected", false);
+    chrome.storage.local.set({
+        isNativeConnected: false,
+        nativeVersionStatus: null,
+        nativeVersion: null,
+        discordAccounts: null
+    });
     console.log(`The YouTubeDiscordPresence desktop component was not properly installed${portError ? `: ${portError.message}` : "."}\nVisit https://github.com/XFG16/YouTubeDiscordPresence#installation`);
 }
 
@@ -190,7 +195,6 @@ function sendNativeMessage(message) {
 function connectNative() {
     if (nativePort) return;
 
-    chrome.storage.local.set({ discordAccounts: null });
     let port = chrome.runtime.connectNative("com.ytdp.discord.presence");
     nativePort = port;
     port.onMessage.addListener((message) => {
@@ -207,10 +211,13 @@ function assertNativeExistence(callback = null) {
     if (callback && isNativeConnected) callback();
 }
 
+chrome.storage.local.set({
+    isNativeConnected: null,
+    nativeVersionStatus: null,
+    nativeVersion: null,
+    discordAccounts: null
+});
 assertNativeExistence();
-setTimeout(() => {
-    if (nativeVersionStatus == -2) saveStorageKey("nativeVersionStatus", -1);
-}, 1000);
 setInterval(() => {
     assertNativeExistence();
 }, 3000);
@@ -593,7 +600,7 @@ let pipeInterval = setInterval(function () {
         previousMessage.album == currentMessage.album &&
         previousMessage.thumbnailUrl == currentMessage.thumbnailUrl &&
         skipMessage)) {
-        if (nativeVersionStatus < 0) {
+        if (nativeVersionStatus === null) {
             function getNativeVersion() {
                 sendNativeMessage({ getNativeVersion: true });
             }
