@@ -475,8 +475,8 @@ function generatePresenceData() {
 
     let timeStampsData = {};
     if (currentMessage.timeLeft != LIVESTREAM_TIME_ID) {
-        timeStampsData.start = Date.now() - ((currentMessage.duration - currentMessage.timeLeft) * 1000);
-        timeStampsData.end = Date.now() + (currentMessage.timeLeft * 1000);
+        timeStampsData.start = Math.round(Date.now() - ((currentMessage.duration - currentMessage.timeLeft) * 1000));
+        timeStampsData.end = Math.round(Date.now() + (currentMessage.timeLeft * 1000));
     }
     else {
         timeStampsData.start = Date.now();
