@@ -151,3 +151,68 @@ test("only the active tab can clear its presence and release the tab lock", () =
     app.tick();
     assert.equal(app.sent.at(-1).presenceData.details, "New track");
 });
+
+test("a growing stream keeps a finite countdown at the live edge", () => {
+    const app = startBackground();
+    for (let i = 0; i <= 30; i++) {
+        app.play({ duration: 3600 + i, timeLeft: 2 });
+        const now = app.tick();
+        const { start, end } = app.sent.at(-1).presenceData.timestamps;
+        assert.ok(end > now);
+        assert.equal(start, app.sent[0].presenceData.timestamps.start);
+    }
+    assert.ok(app.sent.length < 31);
+});
+
+test("a growing stream refreshes on drift or earlier expiry", () => {
+    for (const timeLeft of [1, 30]) {
+        const app = startBackground();
+        app.play({ duration: 3600, timeLeft });
+        app.tick();
+        app.play({ duration: 3601, timeLeft });
+        app.tick();
+        assert.equal(app.sent.length, timeLeft === 1 ? 2 : 1);
+        app.play({ duration: 3602, timeLeft });
+        const now = app.tick();
+        assert.equal(app.sent.at(-1).presenceData.timestamps.end, now + timeLeft * 1000);
+    }
+});
+
+test("a paused stream never refreshes its timer from the last playback sample", () => {
+    for (const delay of [500, 1000]) {
+        const app = startBackground();
+        app.play({ duration: 3600, timeLeft: 1.5 });
+        app.tick();
+        app.play({ duration: 3601, timeLeft: 1.5 });
+        app.tick(delay);
+        app.tick();
+        assert.equal(app.sent.length, 1);
+        app.tick(2000 - delay);
+        assert.equal(app.sent[1].presenceData, "#*IDLE*#");
+    }
+});
+
+test("a normal countdown through zero sends only one update", () => {
+    const app = startBackground();
+    for (let timeLeft = 10; timeLeft >= 0; timeLeft--) {
+        app.play({ timeLeft });
+        app.tick();
+    }
+    assert.equal(app.sent.length, 1);
+});
+
+test("elapsed live timers stay stable and switch back to a finite end at zero", () => {
+    const app = startBackground();
+    app.play({ duration: 360000, timeLeft: 0 });
+    app.tick();
+    for (let i = 0; i < 5; i++) {
+        app.play({ duration: null, timeLeft: -1 });
+        app.tick();
+    }
+    app.play({ duration: 360000, timeLeft: 0 });
+    const now = app.tick();
+    assert.equal(app.sent.length, 3);
+    assert.ok(app.sent[0].presenceData.timestamps.end);
+    assert.equal(app.sent[1].presenceData.timestamps.end, undefined);
+    assert.equal(app.sent[2].presenceData.timestamps.end, now);
+});

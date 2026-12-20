@@ -21,6 +21,7 @@ const MINIPLAYER_LIVESTREAM_AUTHOR_SELECTOR = "#video-container #info-bar #owner
 const NO_MINIPLAYER_ATTRIBUTE = "display: none;";
 const YES_MINIPLAYER_ATRRIBUTE = "";
 const LIVESTREAM_TIME_ID = -1;
+const MUSIC_LIVESTREAM_THRESHOLD_SECONDS = 100 * 60 * 60;
 
 let documentData = new Object();
 let videoPlayer = document.getElementById("movie_player");
@@ -96,10 +97,21 @@ function getLivestreamData() {
 // SEPARATE FUNCTION FOR GETTING VIDEO TIMES
 // HAS TO BE A SEPARATE FUNCTION BECAUSE THE OEMBED REQUEST IS ASYNCHRONOUS, WHICH CAN CAUSE THE PRESENCE TO DISPLAY THE WRONG TIME IF PUT INTO THE MAIN FUNCTION DIRECTLY
 
-function getTimeData() {
-    if (videoPlayer.getDuration() && videoPlayer.getCurrentTime()) {
-        documentData.duration = videoPlayer.getDuration();
-        documentData.timeLeft = documentData.duration - videoPlayer.getCurrentTime();
+function getTimeData(livestreamHTML = null) {
+    const duration = videoPlayer.getDuration();
+    const isLivestream = documentData.applicationType == "youtubeMusic"
+        ? duration > MUSIC_LIVESTREAM_THRESHOLD_SECONDS && (livestreamHTML || videoPlayer.getVideoData?.()?.isLive === true)
+        : livestreamHTML;
+    if (isLivestream) {
+        documentData.duration = null;
+        documentData.timeLeft = LIVESTREAM_TIME_ID;
+        return;
+    }
+
+    const currentTime = videoPlayer.getCurrentTime();
+    if (duration && currentTime) {
+        documentData.duration = duration;
+        documentData.timeLeft = duration - currentTime;
         if (documentData.timeLeft < 0) {
             documentData.timeLeft = null;
         }
@@ -113,7 +125,7 @@ function getTimeData() {
 // SEPARATE FUNCTION FOR COMMUNICATION TO PREVENT ASYNC FROM CAUSING WRONG DATA TO GET SENT
 
 function sendDocumentData() {
-    if (documentData.title && documentData.author && documentData.timeLeft) {
+    if (documentData.title && documentData.author && Number.isFinite(documentData.timeLeft)) {
         if (documentData.author.endsWith(" - Topic")) {
             documentData.author = documentData.author.slice(0, -8);
         }
@@ -188,7 +200,7 @@ function handleYouTubeData() {
     }
     else { // ALWAYS USE SELECTORS FOR LIVESTREAMS
         getLivestreamData();
-        documentData.timeLeft = LIVESTREAM_TIME_ID;
+        getTimeData(livestreamHTML);
         sendDocumentData();
     }
 }

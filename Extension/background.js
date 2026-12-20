@@ -569,7 +569,10 @@ function updateCallback() {
     };
 
     if (LOGGING) console.log("Presence data:", dataObject);
-    sendNativeMessage(dataObject);
+    if (sendNativeMessage(dataObject)) {
+        previousMessage.sentDuration = currentMessage.duration;
+        previousMessage.sentEnd = dataObject.presenceData.timestamps.end;
+    }
 }
 
 let pipeInterval = setInterval(function () {
@@ -584,12 +587,17 @@ let pipeInterval = setInterval(function () {
     }
     if (delaySinceUpdate >= 2 * NORMAL_MESSAGE_DELAY) {
         currentMessage.scriptId = null;
+        return;
     }
 
-    let skipMessage = false;
-    if (previousMessage.timeLeft >= currentMessage.timeLeft && ((1000 * (previousMessage.timeLeft - currentMessage.timeLeft) < 2 * NORMAL_MESSAGE_DELAY) || (previousMessage.timeLeft == LIVESTREAM_TIME_ID && currentMessage.timeLeft != LIVESTREAM_TIME_ID))) {
-        skipMessage = true;
-    }
+    const sameLiveStatus = (previousMessage.timeLeft == LIVESTREAM_TIME_ID) === (currentMessage.timeLeft == LIVESTREAM_TIME_ID);
+    // At the live edge the duration can grow while timeLeft stays constant.
+    const endMoved = lastUpdated !== previousMessage.lastUpdated &&
+        currentMessage.duration > previousMessage.sentDuration &&
+        (now + currentMessage.timeLeft * 1000 - previousMessage.sentEnd >= 2 * NORMAL_MESSAGE_DELAY ||
+            (currentMessage.timeLeft > 0 && now >= previousMessage.sentEnd));
+    const skipMessage = sameLiveStatus && !endMoved && previousMessage.timeLeft >= currentMessage.timeLeft &&
+        1000 * (previousMessage.timeLeft - currentMessage.timeLeft) < 2 * NORMAL_MESSAGE_DELAY;
     const youtubeMusicStatus = currentMessage.applicationType == "youtubeMusic" ? settings.youtubeMusicStatus : null;
     const musicTitle = youtubeMusicStatus == "titleAndArtist" ? currentMessage.musicTitle : null;
     if (!(previousMessage.title == currentMessage.title &&
@@ -609,6 +617,7 @@ let pipeInterval = setInterval(function () {
         assertNativeExistence(updateCallback);
     }
 
+    previousMessage.lastUpdated = lastUpdated;
     previousMessage.title = currentMessage.title;
     previousMessage.author = currentMessage.author;
     previousMessage.musicTitle = musicTitle;
