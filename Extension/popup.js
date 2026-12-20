@@ -783,7 +783,48 @@ function handleEditPresenceChanges() {
 
 // LOAD DOCUMENT WHEN ALL ELEMENTS ARE READY
 
+function initializeDiscordAccountSelection() {
+    const select = document.getElementById("discordAccountId");
+    const help = document.getElementById("discordAccountHelp");
+    const keys = ["discordAccounts", "discordAccountId", "isNativeConnected", "nativeVersionStatus"];
+
+    function refresh() {
+        chrome.storage.local.get(keys, function (result) {
+            const selectedId = result.discordAccountId || "";
+            const accounts = result.discordAccounts || [];
+            select.replaceChildren(new Option("All clients", ""));
+            for (const account of accounts) {
+                select.add(new Option(account.name, account.id));
+            }
+            if (selectedId && !accounts.some(account => account.id === selectedId)) {
+                select.add(new Option("Selected account (offline)", selectedId));
+            }
+            select.value = selectedId;
+            select.disabled = !accounts.length && !selectedId;
+
+            help.textContent = "";
+            if (result.isNativeConnected && !accounts.length) {
+                if (result.discordAccounts) {
+                    help.textContent = "Open Discord to see your accounts.";
+                } else if (result.nativeVersionStatus === -1) {
+                    help.textContent = "Update the desktop app to choose an account.";
+                } else if (result.nativeVersionStatus != null) {
+                    help.textContent = "Account selection is unavailable.";
+                }
+            }
+            help.hidden = !help.textContent;
+        });
+    }
+
+    select.addEventListener("change", () => chrome.storage.local.set({ discordAccountId: select.value }));
+    chrome.storage.onChanged.addListener((changes, namespace) => {
+        if (namespace === "local" && keys.some(key => key in changes)) refresh();
+    });
+    refresh();
+}
+
 window.onload = function () {
+    initializeDiscordAccountSelection();
     getCurrentTab().then(tab => {
         if (LOGGING) {
             console.log(tab.id);

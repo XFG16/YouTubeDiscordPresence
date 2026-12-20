@@ -187,8 +187,8 @@ https://github.com/XFG16/YouTubeDiscordPresence
                 <span class="switchStatus" style="color: #ff0000;">OFF</span>
             </p>
             <p class="settingsCategory">MISCELLANEOUS</p>
-            <label for="youtubeMusicStatus" class="settingsOption">Music status format
-                <select id="youtubeMusicStatus">
+            <label for="youtubeMusicStatus" class="settingsOption selectRow">Music status format
+                <select id="youtubeMusicStatus" class="settingsSelect">
                     <option value="title">Song title</option>
                     <option value="artist">Artist</option>
                     <option value="titleAndArtist">Song title - artist</option>
@@ -230,6 +230,13 @@ https://github.com/XFG16/YouTubeDiscordPresence
                 </label>
                 <span class="switchStatus" style="color: #ff0000;">OFF</span>
             </p>
+            <p class="settingsCategory">ADVANCED</p>
+            <label for="discordAccountId" class="settingsOption selectRow">Connected Discord clients
+                <select id="discordAccountId" class="settingsSelect" aria-describedby="discordAccountHelp" disabled>
+                    <option value="">All clients</option>
+                </select>
+            </label>
+            <p id="discordAccountHelp" class="settingsHelp" hidden></p>
         </div>
     </div>
     <div id="versionInfo">

@@ -28,6 +28,15 @@ let previousMessage = new Object();
 const musicMetadataByTab = new Map();
 let lastUpdated = 9007199254740991;
 let isIdle = true;
+let discordAccountId;
+let nativeSupportsDiscordAccounts = false;
+
+chrome.storage.local.get("discordAccountId", function (result) {
+    if (discordAccountId === undefined) {
+        discordAccountId = result.discordAccountId || "";
+        previousMessage = {};
+    }
+});
 
 let settings = {
     enabled: true,
@@ -137,6 +146,11 @@ const handleNativeMessage = (message) => {
         saveStorageKey("nativeVersionStatus", nativeVersionStatus);
         saveStorageKey("nativeVersion", message.nativeVersion);
     }
+    else if (Array.isArray(message.discordAccounts)) {
+        if (!nativeSupportsDiscordAccounts) previousMessage = {};
+        nativeSupportsDiscordAccounts = true;
+        chrome.storage.local.set({ discordAccounts: message.discordAccounts });
+    }
     else if (LOGGING) {
         console.log(`Unknown application message:\n   ${message}`);
     }
@@ -153,6 +167,8 @@ function handleNativeDisconnect(port, error = null) {
     let portError = error || port.error || chrome.runtime.lastError;
     nativePort = null;
     isNativeConnected = false;
+    nativeSupportsDiscordAccounts = false;
+    chrome.storage.local.set({ discordAccounts: null });
     saveStorageKey("isNativeConnected", false);
     console.log(`The YouTubeDiscordPresence desktop component was not properly installed${portError ? `: ${portError.message}` : "."}\nVisit https://github.com/XFG16/YouTubeDiscordPresence#installation`);
 }
@@ -174,6 +190,7 @@ function sendNativeMessage(message) {
 function connectNative() {
     if (nativePort) return;
 
+    chrome.storage.local.set({ discordAccounts: null });
     let port = chrome.runtime.connectNative("com.ytdp.discord.presence");
     nativePort = port;
     port.onMessage.addListener((message) => {
@@ -293,6 +310,14 @@ chrome.tabs.onRemoved.addListener(function (tab) {
 // DETECT CHANGE IN ENABLED SETTING
 
 chrome.storage.onChanged.addListener(function (changes, namespace) {
+    if (namespace === "local" && changes.discordAccountId) {
+        discordAccountId = changes.discordAccountId.newValue || "";
+        previousMessage = {};
+        // An older host would broadcast a presence update to every account.
+        if (discordAccountId && !nativeSupportsDiscordAccounts) sendNativeMessage(IDLE_DATA_OBJECT);
+    }
+    if (namespace !== "sync") return;
+
     for (let [key, { oldValue, newValue }] of Object.entries(changes)) {
         if (LOGGING) {
             console.log("the key {", key, "} has been changed from", oldValue, "to", newValue)
@@ -514,6 +539,8 @@ function generatePresenceData() {
 }
 
 function updateCallback() {
+    if (discordAccountId === undefined || (discordAccountId && !nativeSupportsDiscordAccounts)) return;
+
     let dataObject = {
         cppData: NMF.TITLE + currentMessage.title + NMF.AUTHOR + currentMessage.author + NMF.TIME_LEFT + Math.round(currentMessage.timeLeft) + NMF.END,
         jsTitle: currentMessage.title,
@@ -529,6 +556,7 @@ function updateCallback() {
             addByAuthor: settings.addByAuthor
         },
         jsApplicationType: currentMessage.applicationType,
+        discordAccountId,
         presenceData: generatePresenceData()
 
     };
@@ -538,15 +566,13 @@ function updateCallback() {
 }
 
 let pipeInterval = setInterval(function () {
-    let inclusionExclusionStatus = false;
-    if (!(Object.keys(currentMessage).length == 0) && (isExcluded(currentMessage) || !isIncluded(currentMessage.title, currentMessage.author, currentMessage.videoId))) {
-        inclusionExclusionStatus = true;
-    }
-    let delaySinceUpdate = new Date().getTime() - lastUpdated;
-    if (!settings.enabled || !(currentMessage.scriptId in settings.tabEnabledList) || delaySinceUpdate >= 3 * NORMAL_MESSAGE_DELAY || inclusionExclusionStatus) {
-        if (!isIdle) {
-            assertNativeExistence(idleCallback);
-        }
+    if (!currentMessage.applicationType) return;
+    const now = Date.now();
+    const delaySinceUpdate = now - lastUpdated;
+    if (!settings.enabled || !settings.tabEnabledList[currentMessage.scriptId] ||
+        !isApplicationTypeEnabled(currentMessage.applicationType) || delaySinceUpdate >= 3 * NORMAL_MESSAGE_DELAY ||
+        isExcluded(currentMessage) || !isIncluded(currentMessage.title, currentMessage.author, currentMessage.videoId)) {
+        idleCallback();
         return;
     }
     if (delaySinceUpdate >= 2 * NORMAL_MESSAGE_DELAY) {

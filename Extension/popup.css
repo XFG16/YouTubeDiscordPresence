@@ -225,7 +225,7 @@ body {
     overflow-y: auto;
 }
 
-label[for="youtubeMusicStatus"] {
+.settingsOption.selectRow {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -234,7 +234,8 @@ label[for="youtubeMusicStatus"] {
     font-size: 15px;
 }
 
-#youtubeMusicStatus {
+.settingsSelect {
+    max-width: 62%;
     padding: 2px 5px;
     border: 1px solid rgb(149, 149, 149);
     border-radius: 5px;
@@ -243,6 +244,12 @@ label[for="youtubeMusicStatus"] {
     color: inherit;
     background-color: rgb(70, 70, 70);
     color-scheme: dark;
+}
+
+.settingsHelp {
+    padding: 6px 6px 0;
+    font-size: 12px;
+    color: rgb(190, 190, 190);
 }
 
 @keyframes flashOrangeAnim {

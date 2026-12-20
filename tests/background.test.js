@@ -11,13 +11,13 @@ function startBackground(settings = {}) {
     const ignore = () => {};
     const unused = { addListener: ignore };
     const port = {
-        onMessage: { addListener(fn) { fn({ nativeVersion: "1.7.0" }); } },
+        onMessage: { addListener(fn) { fn({ nativeVersion: "1.7.0" }); fn({ discordAccounts: [] }); } },
         onDisconnect: unused,
         postMessage(message) { if (message.presenceData) sent.push(message); }
     };
     const chrome = {
         storage: {
-            local: { set: ignore },
+            local: { get: (_, cb) => cb({ discordAccountId: "A" }), set: ignore },
             sync: { get: (_, cb) => cb(settings), set: ignore },
             onChanged: { addListener(fn) { change = fn; } }
         },
@@ -46,10 +46,73 @@ function startBackground(settings = {}) {
                 duration: 180, timeLeft: 120, ...fields
             }, { tab: { id } }, ignore);
         },
+        switchAccount() { change({ discordAccountId: { newValue: "B" } }, "local"); },
         setSetting(key, newValue) { change({ [key]: { newValue } }, "sync"); },
         tick(elapsed = 1000) { now += elapsed; tick(); return now; }
     };
 }
+
+test("disabling a tab or app prevents replay on a new account", () => {
+    for (const [key, value, applicationType] of [
+        ["tabEnabledList", { 1: false }, "youtubeMusic"],
+        ["enableYouTubeMusic", false, "youtubeMusic"],
+        ["enableYouTube", false, "youtube"]
+    ]) {
+        const app = startBackground();
+        app.play({ applicationType });
+        app.tick(300);
+        app.setSetting(key, value);
+        app.switchAccount();
+        app.play({ applicationType });
+        app.tick();
+        assert.equal(app.sent[0].discordAccountId, "A");
+        assert.equal(app.sent[1].presenceData, "#*IDLE*#");
+        assert.equal(app.sent.length, 2);
+    }
+});
+
+test("late artist exclusion clears the active track before an account switch", () => {
+    const app = startBackground({ enableExclusions: true, videoExclusionsList: ["Artist"] });
+    app.play();
+    app.tick();
+    assert.equal(app.sent[0].discordAccountId, "A");
+    app.play({ musicArtists: "Artist" });
+    assert.equal(app.sent[1]?.presenceData, "#*IDLE*#");
+    app.switchAccount();
+    for (const videoId of [null, "", "partial"]) {
+        app.play({ musicArtists: null, videoId });
+        app.tick();
+        assert.equal(app.sent.length, 2);
+    }
+    app.play({ musicArtists: null, videoId: "abcdefghijk&list=playlist" });
+    app.tick();
+    app.play({ musicArtists: null });
+    app.tick();
+    assert.equal(app.sent.length, 2);
+    app.play({ title: "Next", videoId: "12345678901" });
+    app.tick();
+    assert.equal(app.sent[2].discordAccountId, "B");
+    assert.equal(app.sent[2].presenceData.details, "Next");
+});
+
+test("late exclusions without a usable ID stop playback only on the matching tab", () => {
+    for (const videoId of [null, "", "partial"]) {
+        const app = startBackground({ enableExclusions: true, keywordExclusionsList: ["private"] });
+        app.play();
+        app.tick(300);
+        app.play({ videoId, musicArtists: "Private artist" }, 2);
+        assert.equal(app.sent.length, 1);
+        app.play({ videoId, title: undefined, author: undefined, musicArtists: "Private artist" });
+        assert.equal(app.sent[1]?.presenceData, "#*IDLE*#");
+        app.switchAccount();
+        app.play();
+        app.tick();
+        assert.equal(app.sent.length, 2);
+        app.play({ musicArtists: "Allowed" });
+        app.tick();
+        assert.equal(app.sent[2].discordAccountId, "B");
+    }
+});
 
 test("missing music fields stay excluded until corrected or the filter changes", () => {
     const app = startBackground({ enableExclusions: true, videoExclusionsList: ["Private", "Artist"] });

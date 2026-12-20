@@ -4,9 +4,10 @@
   "description": "NodeJS version of the YouTubeDiscordPresence desktop component",
   "main": "src/app.js",
   "scripts": {
-    "test": "node src/app.js",
-    "postinstall": "patch-package",
-    "precompile": "node scripts/precompile.js",
+    "start": "node src/app.js",
+    "test": "node --test ../tests/background.test.js ../tests/content.test.js test/ipc.test.js",
+    "postinstall": "patch-package --error-on-fail",
+    "precompile": "patch-package --error-on-fail && node scripts/precompile.js",
     "compile": "npx pkg -t node14-win . -o src/YTDPwin.exe",
     "postcompile": "node scripts/postcompile.js",
     "postversion": "echo also update version in background.js, manifest.json, and when building!"
