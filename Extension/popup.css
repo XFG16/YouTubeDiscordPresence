@@ -221,6 +221,34 @@ body {
     display: none;
 }
 
+#editPresenceBody {
+    overflow-y: auto;
+}
+
+#editPresenceBody .returnBack {
+    margin-top: 0;
+}
+
+#editPresenceBody .settingsOption {
+    clear: both;
+    display: flex;
+    align-items: center;
+    padding-block: 5px;
+    line-height: 22px;
+}
+
+#editPresenceBody .switch {
+    order: 1;
+}
+
+#editPresenceBody .switchStatus {
+    margin: 0 8px 0 auto;
+}
+
+#editPresenceBody .settingsCategory {
+    margin-top: 5px;
+}
+
 @keyframes flashOrangeAnim {
     50% {
         background-color: rgb(124, 87, 47);

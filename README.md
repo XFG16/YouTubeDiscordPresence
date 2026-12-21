@@ -39,6 +39,12 @@ Still confused? Watch the **installation tutorial** on YouTube using [**<ins>thi
 
 ---
 
+## Clickable links
+
+Open **Edit presence details → Clickable links** to link the video or song title, channel name, or thumbnail in Discord. Each link is off by default and works independently of the video and channel buttons. Turn on **Use video thumbnail as icon** for thumbnail links.
+
+Title and thumbnail links open the current video on YouTube or track on YouTube Music. Channel links appear when a supported channel URL is available. Discord controls which links appear in each profile view.
+
 ## Troubleshooting/Known Issues
 
 - The `Listen Along` and `View Channel` buttons in the rich presence don't show when looking at your own profile, but it will show for others. See the example image above. This is a Discord [**<ins>limitation</ins>**](https://github.com/discordjs/RPC/issues/180#issuecomment-2313232518).

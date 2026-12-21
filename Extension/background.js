@@ -42,6 +42,9 @@ let settings = {
 
     enableYouTube: true,
     enableYouTubeMusic: true,
+    enableTitleLink: false,
+    enableChannelLink: false,
+    enableThumbnailLink: false,
     enableVideoButton: true,
     enableChannelButton: true,
     enablePlayingIcon: true,
@@ -291,6 +294,10 @@ chrome.storage.onChanged.addListener(function (changes, namespace) {
             console.log("the key {", key, "} has been changed from", oldValue, "to", newValue)
         }
         settings[key] = newValue;
+        // Refresh links even when playback hasn't changed.
+        if (oldValue !== newValue && ["enableTitleLink", "enableChannelLink", "enableThumbnailLink", "useThumbnailIcon"].includes(key)) {
+            previousMessage = {};
+        }
     }
 });
 
@@ -348,6 +355,26 @@ function idleCallback() {
 }
 
 // FOR 1.5.2 OR ABOVE, ALL PRESENCE DATA WILL BE HANDLED AND SENT IN THE EXTENSION UNDER presenceData. OTHER OBJECT KEY PAIRS ARE FOR BACKWARDS COMPATIBILITY
+
+// Page events can supply these values. Only link to YouTube watch and channel pages.
+function getWatchLink(videoId, applicationType) {
+    const match = typeof videoId === "string" && videoId.match(/^([\w-]{11})(?:[&#]|$)/);
+    if (!match) return null;
+    const host = applicationType === "youtubeMusic" ? "music.youtube.com" : "www.youtube.com";
+    return `https://${host}/watch?v=${match[1]}`;
+}
+
+function getChannelLink(value) {
+    if (typeof value !== "string") return null;
+    try {
+        const url = new URL(value);
+        if (!["https://www.youtube.com", "https://music.youtube.com", "https://youtube.com"].includes(url.origin)) return null;
+        if (!/^\/(?:@|(?:channel|user|c)\/)[^/]+\/?$/.test(url.pathname) || url.pathname.endsWith("undefined")) return null;
+        return url.origin + url.pathname;
+    } catch {
+        return null;
+    }
+}
 
 function generatePresenceData() {
     let stateData = "";
@@ -440,6 +467,17 @@ function generatePresenceData() {
     if (currentMessage.applicationType == "youtubeMusic") {
         presenceData.status_display_type = 2; // Show song name as status instead of "YouTube Music"
     }
+    const watchLink = getWatchLink(currentMessage.videoId, currentMessage.applicationType);
+    if (settings.enableTitleLink && watchLink) {
+        presenceData.details_url = watchLink;
+    }
+    if (settings.enableThumbnailLink && settings.useThumbnailIcon && assetsData.large_image && watchLink) {
+        assetsData.large_url = watchLink;
+    }
+    if (settings.enableChannelLink && currentMessage.author) {
+        const channelLink = getChannelLink(currentMessage.channelUrl);
+        if (channelLink) presenceData.state_url = channelLink;
+    }
     if (buttonsData.length > 0) {
         presenceData.buttons = buttonsData;
     }
@@ -491,7 +529,14 @@ let pipeInterval = setInterval(function () {
     if (previousMessage.timeLeft >= currentMessage.timeLeft && ((1000 * (previousMessage.timeLeft - currentMessage.timeLeft) < 2 * NORMAL_MESSAGE_DELAY) || (previousMessage.timeLeft == LIVESTREAM_TIME_ID && currentMessage.timeLeft != LIVESTREAM_TIME_ID))) {
         skipMessage = true;
     }
-    if (!(previousMessage.title == currentMessage.title && previousMessage.author == currentMessage.author && previousMessage.album == currentMessage.album && previousMessage.thumbnailUrl == currentMessage.thumbnailUrl && skipMessage)) {
+    const sameMedia = previousMessage.videoId === currentMessage.videoId &&
+        previousMessage.channelUrl === currentMessage.channelUrl &&
+        previousMessage.title === currentMessage.title &&
+        previousMessage.author === currentMessage.author &&
+        previousMessage.album === currentMessage.album &&
+        previousMessage.thumbnailUrl === currentMessage.thumbnailUrl &&
+        previousMessage.applicationType === currentMessage.applicationType;
+    if (!sameMedia || !skipMessage) {
         if (nativeVersionStatus < 0) {
             function getNativeVersion() {
                 sendNativeMessage({ getNativeVersion: true });
@@ -501,6 +546,9 @@ let pipeInterval = setInterval(function () {
         assertNativeExistence(updateCallback);
     }
 
+    previousMessage.applicationType = currentMessage.applicationType;
+    previousMessage.videoId = currentMessage.videoId;
+    previousMessage.channelUrl = currentMessage.channelUrl;
     previousMessage.title = currentMessage.title;
     previousMessage.author = currentMessage.author;
     previousMessage.album = currentMessage.album;
