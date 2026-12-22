@@ -52,7 +52,7 @@ function startBackground(settings = {}) {
     };
 }
 
-test("Music keeps the artist name and uploader link when the channel button is disabled", () => {
+test("Music keeps the artist name and uploader link without buttons", () => {
     const app = startBackground({ youtubeMusicStatus: "artist" });
     const channelUrl = "https://www.youtube.com/@label";
     app.play({ channelUrl });
@@ -64,16 +64,10 @@ test("Music keeps the artist name and uploader link when the channel button is d
     const song = app.sent[1].presenceData;
     assert.equal(song.state, "Singer");
     assert.equal(song.state_url, channelUrl);
-    assert.equal(song.buttons[1].url, channelUrl);
-
-    app.setSetting("enableChannelButton", false);
-    app.play({ channelUrl, musicArtists: "Singer", timeLeft: 118 });
-    app.tick();
-    assert.equal(app.sent[2].presenceData.state_url, channelUrl);
-    assert.equal(app.sent[2].presenceData.buttons.length, 1);
+    assert.equal(song.buttons, undefined);
 });
 
-test("a late Music artist link updates both the name and View Channel", () => {
+test("a late Music artist link replaces the uploader link until it disappears", () => {
     const app = startBackground();
     const song = { musicArtists: "BTS", author: "HYBE LABELS", channelUrl: "https://www.youtube.com/@HYBELABELS" };
     const musicArtistUrl = "https://music.youtube.com/channel/UC9vrvNSL3xcWGSkV86REBSg";
@@ -85,10 +79,6 @@ test("a late Music artist link updates both the name and View Channel", () => {
     app.tick();
     assert.deepEqual(app.sent.map(message => message.presenceData.state_url), [song.channelUrl, musicArtistUrl, song.channelUrl]);
     assert.equal(app.sent[1].presenceData.state, "by BTS");
-    for (const { presenceData } of app.sent) {
-        const button = presenceData.buttons.find(button => button.label === "View Channel");
-        assert.equal(button?.url, presenceData.state_url);
-    }
 });
 
 test("late album metadata replaces the title in Discord hover text during playback", () => {

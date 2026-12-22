@@ -316,28 +316,6 @@ function initializeDocument(tab) {
         }
     });
 
-    // ENABLE VIDEO BUTTON IN PRESENCE
-    let enableVideoButtonLabel = document.getElementById("enableVideoButtonLabel");
-    chrome.storage.sync.get("enableVideoButton", function (result) {
-        let status = enableVideoButtonLabel.querySelector("span.switchStatus");
-        let statusSwitch = enableVideoButtonLabel.querySelector("label.switch > input");
-        if (result.enableVideoButton) {
-            statusSwitch.checked = "checked";
-        }
-        handleSwitchStatusAndStorage(result.enableVideoButton, status, null);
-    });
-
-    // ENABLE CHANNEL BUTTON IN PRESENCE
-    let enableChannelButtonLabel = document.getElementById("enableChannelButtonLabel");
-    chrome.storage.sync.get("enableChannelButton", function (result) {
-        let status = enableChannelButtonLabel.querySelector("span.switchStatus");
-        let statusSwitch = enableChannelButtonLabel.querySelector("label.switch > input");
-        if (result.enableChannelButton) {
-            statusSwitch.checked = "checked";
-        }
-        handleSwitchStatusAndStorage(result.enableChannelButton, status, null);
-    });
-
     // ENABLE PLAYING ICON IN PRESENCE
     let enablePlayingIconLabel = document.getElementById("enablePlayingIconLabel");
     chrome.storage.sync.get("enablePlayingIcon", function (result) {
@@ -729,24 +707,6 @@ function handleEditPresenceChanges() {
     const youtubeMusicStatus = document.getElementById("youtubeMusicStatus");
     youtubeMusicStatus.addEventListener("change", function () {
         saveStorageKey("youtubeMusicStatus", youtubeMusicStatus.value);
-    });
-
-    // VIDEO BUTTON
-    let enableVideoButtonLabel = document.getElementById("enableVideoButtonLabel");
-    enableVideoButtonLabel.querySelector("label.switch").addEventListener("change", function () {
-        chrome.storage.sync.get("enableVideoButton", function (result) {
-            let status = enableVideoButtonLabel.querySelector("span.switchStatus");
-            handleSwitchStatusAndStorage(status.innerHTML == "OFF", status, "enableVideoButton");
-        });
-    });
-
-    // CHANNEL BUTTON
-    let enableChannelButtonLabel = document.getElementById("enableChannelButtonLabel");
-    enableChannelButtonLabel.querySelector("label.switch").addEventListener("change", function () {
-        chrome.storage.sync.get("enableChannelButton", function (result) {
-            let status = enableChannelButtonLabel.querySelector("span.switchStatus");
-            handleSwitchStatusAndStorage(status.innerHTML == "OFF", status, "enableChannelButton");
-        });
     });
 
     // PLAYING ICON

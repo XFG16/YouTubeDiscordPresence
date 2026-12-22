@@ -36,17 +36,16 @@ function activity(settings, message = {}) {
 
 const watch = "https://www.youtube.com/watch?v=abcdefghijk";
 
-test("titles and channels are linked automatically alongside both buttons", () => {
+test("titles and channels are linked automatically without buttons", () => {
     const data = activity({});
-    assert.equal(data.buttons[0].url, video.videoUrl);
-    assert.equal(data.buttons[1].url, video.channelUrl);
+    assert.equal(data.buttons, undefined);
     assert.equal(data.details_url, watch);
     assert.equal(data.state_url, video.channelUrl);
     assert.equal(data.assets.large_url, undefined);
 });
 
-test("links work independently of buttons and omit unrelated query parameters", () => {
-    const data = activity({ enableVideoButton: false, enableChannelButton: false },
+test("links ignore legacy button settings and omit unrelated query parameters", () => {
+    const data = activity({ enableVideoButton: true, enableChannelButton: true },
         { videoId: video.videoId + "&list=private", channelUrl: video.channelUrl + "?ref=abc" });
     assert.equal(data.buttons, undefined);
     assert.equal(data.details_url, watch);
@@ -59,7 +58,7 @@ test("music links open YouTube Music and static icons remain unlinked", () => {
     const data = activity({ useThumbnailIcon: false }, { applicationType: "youtubeMusic" });
     assert.equal(data.details_url, watch.replace("www.", "music."));
     assert.equal(data.assets.large_url, undefined);
-    assert.equal(data.buttons[0].label, "Listen Along");
+    assert.equal(data.buttons, undefined);
 });
 
 test("artist links respect the playback source and destination checks", () => {
@@ -67,16 +66,12 @@ test("artist links respect the playback source and destination checks", () => {
         musicArtistUrl: "https://music.youtube.com/channel/UC9vrvNSL3xcWGSkV86REBSg" };
     const data = activity({}, song);
     assert.equal(data.state_url, song.musicArtistUrl);
-    assert.equal(data.buttons[1].url, song.musicArtistUrl);
+    assert.equal(data.buttons, undefined);
     assert.equal(activity({}, { ...song, applicationType: "youtube" }).state_url, video.channelUrl);
     for (const musicArtistUrl of ["https://example.org/channel/artist", "https://music.youtube.com/browse/MPREb_album"]) {
         const fallback = activity({}, { ...song, musicArtistUrl });
         assert.equal(fallback.state_url, video.channelUrl);
-        assert.equal(fallback.buttons[1].url, video.channelUrl);
     }
-    const linkOnly = activity({ enableChannelButton: false }, song);
-    assert.equal(linkOnly.state_url, song.musicArtistUrl);
-    assert.equal(linkOnly.buttons.length, 1);
 });
 
 test("livestream titles can be linked without linking the thumbnail", () => {
@@ -84,14 +79,13 @@ test("livestream titles can be linked without linking the thumbnail", () => {
     assert.equal(data.assets.large_url, undefined);
     assert.equal(data.details_url, watch);
     assert.equal(data.state_url, video.channelUrl);
-    assert.equal(data.buttons[0].label, "Watch Livestream");
+    assert.equal(data.buttons, undefined);
 });
 
 test("channel handles can end with undefined", () => {
     const channelUrl = "https://www.youtube.com/@coderundefined";
     const data = activity({}, { channelUrl });
     assert.equal(data.state_url, channelUrl);
-    assert.equal(data.buttons[1].url, channelUrl);
 });
 
 test("invalid or missing destinations are omitted from inline links", () => {
@@ -100,7 +94,7 @@ test("invalid or missing destinations are omitted from inline links", () => {
         "https://www.youtube.com/channel/undefined/?ref=abc"]) {
         const data = activity({}, { channelUrl, videoId: null });
         assert.equal(data.state_url, undefined);
-        assert.equal(data.buttons.some(button => button.label === "View Channel"), false);
+        assert.equal(data.buttons, undefined);
         assert.equal(data.details_url, undefined);
         assert.equal(data.assets.large_url, undefined);
     }

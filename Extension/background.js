@@ -54,8 +54,6 @@ let settings = {
     enableYouTube: true,
     enableYouTubeMusic: true,
     youtubeMusicStatus: "title",
-    enableVideoButton: true,
-    enableChannelButton: true,
     enablePlayingIcon: true,
     addByAuthor: true,
     useThumbnailIcon: true
@@ -339,7 +337,7 @@ chrome.storage.onChanged.addListener(function (changes, namespace) {
             console.log("the key {", key, "} has been changed from", oldValue, "to", newValue)
         }
         settings[key] = newValue;
-        if (oldValue !== newValue && ["enableChannelButton", "useThumbnailIcon"].includes(key)) {
+        if (oldValue !== newValue && key === "useThumbnailIcon") {
             previousMessage = {};
         }
     }
@@ -517,28 +515,6 @@ function generatePresenceData() {
         timeStampsData.start = Date.now();
     }
 
-    let buttonsData = [];
-    if (settings.enableVideoButton && currentMessage.videoUrl) {
-        if (isYouTubeMusic) {
-            buttonsData.push({
-                label: "Listen Along",
-                url: currentMessage.videoUrl
-            });
-        }
-        else if (currentMessage.timeLeft == LIVESTREAM_TIME_ID) {
-            buttonsData.push({
-                label: "Watch Livestream",
-                url: currentMessage.videoUrl
-            });
-        }
-        else {
-            buttonsData.push({
-                label: "Watch Video",
-                url: currentMessage.videoUrl
-            });
-        }
-    }
-
     let presenceData = {
         details: truncatePresenceText(paddedTitle),
         state: truncatePresenceText(stateData),
@@ -575,12 +551,6 @@ function generatePresenceData() {
     const channelLink = artistLink || getChannelLink(currentMessage.channelUrl);
     if (channelLink) {
         presenceData.state_url = channelLink;
-        if (settings.enableChannelButton) {
-            buttonsData.push({ label: "View Channel", url: channelLink });
-        }
-    }
-    if (buttonsData.length > 0) {
-        presenceData.buttons = buttonsData;
     }
 
     return presenceData;
@@ -598,8 +568,6 @@ function updateCallback() {
         jsVideoUrl: currentMessage.videoUrl,
         jsChannelUrl: currentMessage.channelUrl,
         jsPresenceSettings: {
-            enableVideoButton: settings.enableVideoButton,
-            enableChannelButton: settings.enableChannelButton,
             enablePlayingIcon: settings.enablePlayingIcon,
             addByAuthor: settings.addByAuthor
         },
