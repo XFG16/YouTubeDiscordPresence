@@ -11,7 +11,7 @@ function startBackground(settings = {}) {
     const ignore = () => {};
     const unused = { addListener: ignore };
     const port = {
-        onMessage: { addListener(fn) { fn({ nativeVersion: "1.7.0" }); fn({ discordAccounts: [] }); } },
+        onMessage: { addListener(fn) { fn({ nativeVersion: "1.8.0" }); fn({ discordAccounts: [] }); } },
         onDisconnect: unused,
         postMessage(message) { if (message.presenceData) sent.push(message); }
     };
