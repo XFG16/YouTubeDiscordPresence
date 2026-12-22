@@ -34,7 +34,7 @@ function activity(settings, message = {}) {
     return background.generatePresenceData();
 }
 
-const links = { enableTitleLink: true, enableChannelLink: true, enableThumbnailLink: true };
+const links = { enableTitleLink: true, enableChannelLink: true };
 const watch = "https://www.youtube.com/watch?v=abcdefghijk";
 
 test("existing users keep both buttons and no inline links", () => {
@@ -51,7 +51,8 @@ test("links work independently of buttons and omit unrelated query parameters", 
         { videoId: video.videoId + "&list=private", channelUrl: video.channelUrl + "?ref=abc" });
     assert.equal(data.buttons, undefined);
     assert.equal(data.details_url, watch);
-    assert.equal(data.assets.large_url, watch);
+    assert.equal(data.assets.large_image, video.thumbnailUrl);
+    assert.equal(data.assets.large_url, undefined);
     assert.equal(data.state_url, video.channelUrl);
 });
 
@@ -79,10 +80,10 @@ test("artist links respect the channel switch, playback source and destination c
     assert.equal(linkOnly.buttons.length, 1);
 });
 
-test("live thumbnail can be linked alone", () => {
-    const data = activity({ enableThumbnailLink: true }, { timeLeft: -1 });
-    assert.equal(data.assets.large_url, watch);
-    assert.equal(data.details_url, undefined);
+test("livestream titles can be linked without linking the thumbnail", () => {
+    const data = activity({ enableTitleLink: true }, { timeLeft: -1 });
+    assert.equal(data.assets.large_url, undefined);
+    assert.equal(data.details_url, watch);
     assert.equal(data.state_url, undefined);
     assert.equal(data.buttons[0].label, "Watch Livestream");
 });

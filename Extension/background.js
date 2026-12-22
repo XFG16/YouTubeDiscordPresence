@@ -55,7 +55,6 @@ let settings = {
     enableYouTubeMusic: true,
     enableTitleLink: false,
     enableChannelLink: false,
-    enableThumbnailLink: false,
     youtubeMusicStatus: "title",
     enableVideoButton: true,
     enableChannelButton: true,
@@ -343,7 +342,7 @@ chrome.storage.onChanged.addListener(function (changes, namespace) {
         }
         settings[key] = newValue;
         // Refresh links even when playback hasn't changed.
-        if (oldValue !== newValue && ["enableTitleLink", "enableChannelLink", "enableChannelButton", "enableThumbnailLink", "useThumbnailIcon"].includes(key)) {
+        if (oldValue !== newValue && ["enableTitleLink", "enableChannelLink", "enableChannelButton", "useThumbnailIcon"].includes(key)) {
             previousMessage = {};
         }
     }
@@ -574,9 +573,6 @@ function generatePresenceData() {
     const watchLink = getWatchLink(currentMessage.videoId, currentMessage.applicationType);
     if (settings.enableTitleLink && watchLink) {
         presenceData.details_url = watchLink;
-    }
-    if (settings.enableThumbnailLink && settings.useThumbnailIcon && assetsData.large_image && watchLink) {
-        assetsData.large_url = watchLink;
     }
     const artistLink = isYouTubeMusic && currentMessage.musicArtists && getChannelLink(currentMessage.musicArtistUrl);
     const channelLink = artistLink || getChannelLink(currentMessage.channelUrl);
