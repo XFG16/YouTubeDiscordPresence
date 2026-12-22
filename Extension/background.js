@@ -457,7 +457,8 @@ function getChannelLink(value) {
     try {
         const url = new URL(value);
         if (!["https://www.youtube.com", "https://music.youtube.com", "https://youtube.com"].includes(url.origin)) return null;
-        if (!/^\/(?:@|(?:channel|user|c)\/)[^/]+\/?$/.test(url.pathname) || url.pathname.endsWith("undefined")) return null;
+        if (!/^\/(?:@|(?:channel|user|c)\/)[^/]+\/?$/.test(url.pathname)) return null;
+        if (/^\/channel\/undefined\/?$/.test(url.pathname)) return null;
         return url.origin + url.pathname;
     } catch {
         return null;
@@ -582,7 +583,7 @@ function generatePresenceData() {
     if (settings.enableThumbnailLink && settings.useThumbnailIcon && assetsData.large_image && watchLink) {
         assetsData.large_url = watchLink;
     }
-    if (settings.enableChannelLink && currentMessage.author) {
+    if (settings.enableChannelLink && author && author === currentMessage.author) {
         const channelLink = getChannelLink(currentMessage.channelUrl);
         if (channelLink) presenceData.state_url = channelLink;
     }

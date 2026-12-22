@@ -70,9 +70,15 @@ test("live thumbnail can be linked alone", () => {
     assert.equal(data.buttons[0].label, "Watch Livestream");
 });
 
+test("channel handles can end with undefined", () => {
+    const channelUrl = "https://www.youtube.com/@coderundefined";
+    assert.equal(activity(links, { channelUrl }).state_url, channelUrl);
+});
+
 test("invalid or missing destinations are omitted from inline links", () => {
     for (const channelUrl of [null, "invalid", "https://youtube.com.evil.example/@a",
-        "https://youtube.com/redirect", "https://www.youtube.com/channel/undefined"]) {
+        "https://youtube.com/redirect", "https://www.youtube.com/channel/undefined",
+        "https://www.youtube.com/channel/undefined/?ref=abc"]) {
         const data = activity(links, { channelUrl, videoId: null });
         assert.equal(data.state_url, undefined);
         assert.equal(data.details_url, undefined);

@@ -52,6 +52,29 @@ function startBackground(settings = {}) {
     };
 }
 
+test("channel links follow the visible Music artist and refresh during playback", () => {
+    const app = startBackground({ youtubeMusicStatus: "artist", enableChannelLink: true });
+    const channelUrl = "https://www.youtube.com/@label";
+    app.play({ channelUrl });
+    app.tick();
+    assert.equal(app.sent[0].presenceData.state_url, channelUrl);
+
+    app.play({ channelUrl, musicArtists: "Singer", timeLeft: 119 });
+    app.tick();
+    const song = app.sent[1].presenceData;
+    assert.equal(song.state, "Singer");
+    assert.equal(song.state_url, undefined);
+    assert.equal(song.buttons[1].url, channelUrl);
+
+    app.play({ channelUrl, musicArtists: "Label", timeLeft: 118 });
+    app.tick();
+    assert.equal(app.sent[2].presenceData.state_url, channelUrl);
+    app.setSetting("enableChannelLink", false);
+    app.play({ channelUrl, musicArtists: "Label", timeLeft: 117 });
+    app.tick();
+    assert.equal(app.sent[3].presenceData.state_url, undefined);
+});
+
 test("late album metadata replaces the title in Discord hover text during playback", () => {
     const app = startBackground();
     app.play({ album: null });

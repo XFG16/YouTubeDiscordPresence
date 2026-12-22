@@ -43,7 +43,7 @@ Still confused? Watch the **installation tutorial** on YouTube using [**<ins>thi
 
 Open **Edit presence details → Clickable links** to link the video or song title, channel name, or thumbnail in Discord. Each link is off by default and works independently of the video and channel buttons. Turn on **Use video thumbnail as icon** for thumbnail links.
 
-Title and thumbnail links open the current video on YouTube or track on YouTube Music. Channel links appear when a supported channel URL is available. Discord controls which links appear in each profile view.
+Title and thumbnail links open the current video on YouTube or track on YouTube Music. Channel names link to the uploader when a supported channel URL is available. If YouTube Music shows a different artist, the artist name stays unlinked. You can still use **View Channel** to open the uploader's channel. Discord controls which links appear in each profile view.
 
 ## Troubleshooting/Known Issues
 
