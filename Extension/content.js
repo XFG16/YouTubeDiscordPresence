@@ -150,6 +150,16 @@ function extractAlbumFromDOM(byline) {
         : null;
 }
 
+function isPlaying() {
+    return videoPlayer && videoPlayer.getPlayerState() == 1 && document.querySelector(AD_SELECTOR) == null;
+}
+
+function isCurrentPlayback(videoId) {
+    if (!isPlaying() || documentData.videoId !== videoId) return false;
+    const currentId = getVideoId(videoPlayer.getVideoUrl());
+    return currentId?.split(/[&#?]/, 1)[0] === videoId?.split(/[&#?]/, 1)[0];
+}
+
 // SEPARATE FUNCTION FOR LIVESTREAM DATA OR MINIPLAYERS THAT INCLUDE THE AUTHOR
 
 function handleYouTubeData() {
@@ -184,14 +194,14 @@ function handleYouTubeData() {
 
     if (!livestreamHTML) {
         getOEmbedJSON(videoId).then(data => { // TRY USING OEMBED FIRST
-            if (documentData.videoId != videoId) return;
+            if (!isCurrentPlayback(videoId)) return;
             documentData.title = data.title;
             documentData.author = data.author_name;
             documentData.channelUrl = data.author_url;
             getTimeData();
             sendDocumentData();
         }).catch(error => { // IF THAT DOESN'T WORK, USE SELECTORS
-            if (documentData.videoId != videoId) return;
+            if (!isCurrentPlayback(videoId)) return;
             getLivestreamData();
             getTimeData();
             sendDocumentData();
@@ -211,7 +221,7 @@ setInterval(function () {
     if (!videoPlayer) {
         videoPlayer = document.getElementById("movie_player");
     }
-    if (videoPlayer && videoPlayer.getPlayerState() == 1 && document.querySelector(AD_SELECTOR) == null) {
+    if (isPlaying()) {
         handleYouTubeData();
     }
 }, NORMAL_MESSAGE_DELAY);
