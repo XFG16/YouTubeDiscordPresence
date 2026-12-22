@@ -230,16 +230,15 @@ function saveStorageKey(key, value) {
     chrome.storage.sync.set(saveObject);
 }
 
-// PARSE YOUTUBE URLS (https://stackoverflow.com/questions/3452546/how-do-i-get-the-youtube-video-id-from-a-url)
-
-function getVideoId(url) {
-    let regExp = /^.*((youtu.be\/)|(v\/)|(\/u\/\w\/)|(embed\/)|(watch\?))\??v?=?([^#&?]*).*/;
-    let match = url.match(regExp);
-    return (match && match[7].length == 11) ? match[7] : null;
-}
-
-function normalizeVideoId(videoId) {
-    return videoId?.split(/[&#?]/, 1)[0];
+function getVideoId(value) {
+    const link = value.trim().replace(/^(?:https?:)?\/\//i, "");
+    if (!/^(?:[\w-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(link)) return null;
+    const url = new URL("https://" + link);
+    let id;
+    if (url.hostname.endsWith("youtu.be")) id = url.pathname.split("/")[1];
+    else if (/^\/watch\/?$/.test(url.pathname)) id = url.searchParams.get("v");
+    else id = url.pathname.match(/^\/(?:shorts|live|embed|v|u\/\w+)\/([^/]+)/)?.[1];
+    return id?.length === 11 ? id : null;
 }
 
 // CHECK WHETHER OR NOT VIDEO/CHANNEL TITLE OR VIDEO ID IS EXCLUDED
@@ -254,11 +253,10 @@ function isExcluded({ title, author, videoId, applicationType, musicTitle, music
     if (settings.enableExclusions == false) {
         return false;
     }
-    const id = normalizeVideoId(videoId);
     const fields = [title, author];
     if (applicationType === "youtubeMusic") {
         const known = musicMetadataByTab.get(tabId);
-        if (known && known.videoId === id) {
+        if (known && known.videoId === videoId) {
             musicTitle ||= known.musicTitle;
             musicArtists ||= known.musicArtists;
         }
@@ -266,7 +264,7 @@ function isExcluded({ title, author, videoId, applicationType, musicTitle, music
         if (musicArtists) fields.push(musicArtists);
     }
     return fields.some(isExcludedText) ||
-        Boolean(id && settings.videoExclusionsList.some(exclusion => getVideoId(exclusion) === id));
+        Boolean(videoId && settings.videoExclusionsList.some(exclusion => getVideoId(exclusion) === videoId));
 }
 
 // CHECK WHETHER OR NOT VIDEO/CHANNEL TITLE OR VIDEO ID IS INCLUDED
@@ -276,7 +274,7 @@ function isIncluded(title, author, videoId) {
         return true;
     }
     for (let i = 0; i < settings.videoInclusionsList.length; ++i) {
-        includedVideoId = getVideoId(settings.videoInclusionsList[i]);
+        const includedVideoId = getVideoId(settings.videoInclusionsList[i]);
         if (includedVideoId && videoId == includedVideoId) {
             return true;
         }
@@ -353,8 +351,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.messageType !== UPDATE_PRESENCE_MESSAGE) return;
     // Keep exclusion checks stable if the player temporarily loses its byline or title.
     const tabId = sender.tab.id;
+    message.videoId = message.videoId?.split(/[&#?]/, 1)[0];
     if (message.applicationType === "youtubeMusic") {
-        const videoId = normalizeVideoId(message.videoId);
+        const { videoId } = message;
         let known = musicMetadataByTab.get(tabId);
         if (videoId?.length !== 11) {
             // Unidentified samples can reveal an exclusion, never lift one.

@@ -30,6 +30,7 @@ function startBackground(settings = {}) {
     };
     runInNewContext(background, {
         chrome,
+        URL,
         Date: class extends Date {
             constructor() { super(now); }
             static now() { return now; }
@@ -80,6 +81,26 @@ test("video URL exclusions ignore player URL parameters and fragments", () => {
     app.play({ applicationType: "youtube", videoId: "12345678901#t=60" });
     app.tick();
     assert.equal(app.sent.length, 1);
+});
+
+test("video filters preserve leading v and accept shared YouTube URL formats", () => {
+    const videoId = "vabcdefghij";
+    for (const link of [
+        "https://youtu.be/vabcdefghij?si=share",
+        "https://music.youtube.com/watch?list=playlist&v=vabcdefghij#t=10",
+        "youtube.com/shorts/vabcdefghij",
+        "https://www.youtube.com/live/vabcdefghij",
+        "https://www.youtube.com/embed/vabcdefghij"
+    ]) {
+        const app = startBackground({ enableExclusions: true, videoExclusionsList: [link] });
+        app.play({ videoId });
+        app.tick();
+        assert.equal(app.sent.length, 0, link);
+    }
+    const allowed = startBackground({ enableInclusions: true, videoInclusionsList: ["youtu.be/vabcdefghij"] });
+    allowed.play({ videoId: videoId + "&list=playlist" });
+    allowed.tick();
+    assert.equal(allowed.sent[0]?.jsVideoUrl, "https://youtube.com/watch?v=" + videoId);
 });
 
 test("late artist exclusion clears the active track before an account switch", () => {
