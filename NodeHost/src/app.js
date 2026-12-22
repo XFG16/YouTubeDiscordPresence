@@ -1,289 +1,206 @@
-// Node.js version of YouTubeDiscordPresence (buttons and no watermark!)
-// MAIN VARIABLE INITIALIZATION
-const { version } = require('./version.json');
-
-let rpc = require("discord-rpc");
-
-const LOGGING = true;
+const { version } = require("./version.json");
+const rpc = require("discord-rpc");
+const IPCTransport = require("discord-rpc/src/transports/ipc");
 
 const YT_APP_ID = "847682519214456862";
 const YT_MUSIC_APP_ID = "1064295774592180254";
-let currentApplication = {
-    type: "youtube", // "youtube" or "youtubeMusic"
-    id: YT_APP_ID
-}
-
 const IDLE_MESSAGE = "#*IDLE*#";
-const CSM = "0_SUCCESS"; // CLIENT_SUCCESS_MESSAGE
-const CEM = "1_CLIENT_ERROR"; // CLIENT_ERROR_MESSAGE
 
-// MULTI-CLIENT STATE
-// Each entry: { client, pipeIndex, ready }
-let clients = [];
+const clients = new Map();
+const connecting = new Map();
+let applicationId = YT_APP_ID;
+let presenceData = null;
+let discordAccountId = "";
+let clearingPresence = Promise.resolve();
+let switching = false;
 
-// SEND MESSAGE
-
-function sendNativeVersion() {
-    let dataObject = { nativeVersion: version };
-    let buffer = Buffer.from(JSON.stringify(dataObject));
-    let header = Buffer.alloc(4);
-
-    header.writeUInt32LE(buffer.length, 0);
-    let data = Buffer.concat([header, buffer]);
-    process.stdout.write(data);
+function sendNativeMessage(message) {
+    const payload = Buffer.from(JSON.stringify(message));
+    const header = Buffer.alloc(4);
+    header.writeUInt32LE(payload.length);
+    process.stdout.write(Buffer.concat([header, payload]));
 }
 
-function sendExtensionMessage(success, message, err = null) {
-    if (!LOGGING) return;
-
-    let formattedMessage = null;
-    if (success) {
-        formattedMessage = `${CSM}: ${message}`;
-    }
-    else {
-        if (err) formattedMessage = `${CEM}: ${message}: ${err}`;
-        else formattedMessage = `${CEM}: ${message}`;
-    }
-
-    let dataObject = { data: formattedMessage };
-    let buffer = Buffer.from(JSON.stringify(dataObject));
-    let header = Buffer.alloc(4);
-
-    header.writeUInt32LE(buffer.length, 0);
-    let data = Buffer.concat([header, buffer]);
-    process.stdout.write(data);
-};
-
-// VERIFY DISCORD-RPC PATCH IS APPLIED
-const IPCTransport = require("discord-rpc/src/transports/ipc");
-if (!IPCTransport.prototype.connect.toString().includes("getIPCAtIndex")) {
-    sendExtensionMessage(false, "FATAL_RUNTIME_ERROR", "The 'discord-rpc' package is not patched. Please run 'npm run patch' or 'npx patch-package' in the NodeHost directory.");
-    // if not applied, will only attach to pipe 0 even if multiple discord clients are found
+function log(success, message) {
+    sendNativeMessage({ data: `${success ? "0_SUCCESS" : "1_CLIENT_ERROR"}: ${message}` });
 }
 
-// PRESENCE HANDLERS
-
-async function updatePresence(presenceData, layer) {
-    if (clients.length === 0) {
-        sendExtensionMessage(false, "NO_CLIENTS_CONNECTED");
-        return;
+function sendDiscordAccounts() {
+    const accounts = new Map();
+    for (const { client } of clients.values()) {
+        const user = client.user;
+        if (!user?.id || !user.username) continue;
+        const name = user.discriminator && user.discriminator !== "0"
+            ? `${user.username}#${user.discriminator}`
+            : user.username;
+        accounts.set(user.id, { id: user.id, name });
     }
+    sendNativeMessage({ discordAccounts: [...accounts.values()] });
+}
 
-    let results = await Promise.allSettled(clients.map(async (entry) => {
-        try {
-            await entry.client.request("SET_ACTIVITY", {
-                pid: process.pid,
-                activity: presenceData
-            });
-            return { pipeIndex: entry.pipeIndex, success: true };
-        } catch (err) {
-            // Try reconnecting this specific client
-            if (layer === 0) {
-                try {
-                    let newClient = new rpc.Client({ transport: "ipc", pipeIndex: entry.pipeIndex });
-                    await newClient.login({ clientId: currentApplication.id });
-                    await newClient.request("SET_ACTIVITY", {
-                        pid: process.pid,
-                        activity: presenceData
-                    });
-                    // Only replace the old client after SET_ACTIVITY succeeds
-                    entry.client = newClient;
-                    entry.ready = true;
-                    return { pipeIndex: entry.pipeIndex, success: true, reconnected: true };
-                } catch (loginErr) {
-                    return { pipeIndex: entry.pipeIndex, success: false, error: loginErr };
-                }
-            }
-            return { pipeIndex: entry.pipeIndex, success: false, error: err };
+function activityFor(client) {
+    return !discordAccountId || client.user?.id === discordAccountId ? presenceData : null;
+}
+
+async function queuePresence(entry, activity) {
+    if (activity) await clearingPresence;
+    entry.pending = entry.pending.then(() => applyPresence(entry, activity));
+    return entry.pending;
+}
+
+async function applyPresence(entry, activity) {
+    if (clients.get(entry.pipeIndex) !== entry) return;
+    if (activity && activity !== activityFor(entry.client)) return;
+    if (!activity && !entry.hasPresence) return;
+
+    let timeout;
+    try {
+        await Promise.race([
+            entry.client.request("SET_ACTIVITY", { pid: process.pid, activity }),
+            new Promise((resolve, reject) => {
+                timeout = setTimeout(() => reject(new Error("Discord did not acknowledge activity")), 5000);
+            })
+        ]);
+        entry.hasPresence = Boolean(activity);
+    } catch (error) {
+        log(false, `PRESENCE_UPDATING_ERROR: Pipe ${entry.pipeIndex}: ${error}`);
+        if (clients.get(entry.pipeIndex) === entry) {
+            entry.client.transport.socket.destroy();
         }
-    }));
-
-    let anySuccess = results.some(r => r.status === "fulfilled" && r.value.success);
-    if (anySuccess) {
-        sendExtensionMessage(true, "PRESENCE_UPDATED");
-    } else {
-        let errors = results
-            .filter(r => r.status === "fulfilled" && !r.value.success)
-            .map(r => `Pipe ${r.value.pipeIndex}: ${r.value.error}`)
-            .join("; ");
-        sendExtensionMessage(false, "PRESENCE_UPDATING_ERROR", errors || "All clients failed");
-        clearPresence();
+    } finally {
+        clearTimeout(timeout);
     }
 }
 
-function clearPresence(callback = null) {
-    if (clients.length === 0) {
-        if (callback) callback();
-        return;
+function refreshPresence() {
+    const selected = [];
+    const clearing = [];
+    for (const entry of clients.values()) {
+        if (activityFor(entry.client)) selected.push(entry);
+        else clearing.push(queuePresence(entry, null));
     }
+    clearingPresence = Promise.all(clearing);
+    for (const entry of selected) queuePresence(entry, presenceData);
+}
 
-    Promise.allSettled(clients.map(async (entry) => {
-        try {
-            await entry.client.request("SET_ACTIVITY", {
-                pid: process.pid,
-                activity: null
-            });
-            return { pipeIndex: entry.pipeIndex, success: true };
-        } catch (err) {
-            // Try reconnecting
-            try {
-                let newClient = new rpc.Client({ transport: "ipc", pipeIndex: entry.pipeIndex });
-                await newClient.login({ clientId: currentApplication.id });
-                entry.client = newClient;
-                entry.ready = true;
-                await newClient.request("SET_ACTIVITY", {
-                    pid: process.pid,
-                    activity: null
-                });
-                return { pipeIndex: entry.pipeIndex, success: true };
-            } catch (loginErr) {
-                return { pipeIndex: entry.pipeIndex, success: false, error: `${String(err)}, ${String(loginErr)}` };
-            }
-        }
-    })).then((results) => {
-        let anySuccess = results.some(r => r.status === "fulfilled" && r.value.success);
-        if (anySuccess) {
-            sendExtensionMessage(true, "PRESENCE_CLEARED");
-        } else {
-            let errors = results
-                .filter(r => r.status === "fulfilled" && !r.value.success)
-                .map(r => `Pipe ${r.value.pipeIndex}: ${r.value.error}`)
-                .join("; ");
-            sendExtensionMessage(false, "CLIENT_CONNECTION_ERROR", errors || "All clients failed to clear");
-        }
-        if (callback) callback();
+async function closeClient(client) {
+    let timeout;
+    try {
+        await Promise.race([
+            client.destroy(),
+            new Promise((resolve, reject) => {
+                timeout = setTimeout(() => reject(new Error("Discord did not close")), 1000);
+            })
+        ]);
+    } catch {
+        client.transport.socket.destroy();
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+function discoverAndConnect() {
+    if (switching) return;
+    for (let pipeIndex = 0; pipeIndex < 10; pipeIndex++) {
+        if (clients.has(pipeIndex) || connecting.has(pipeIndex)) continue;
+        connectPipe(pipeIndex);
+    }
+}
+
+async function connectPipe(pipeIndex) {
+    const client = new rpc.Client({ transport: "ipc", pipeIndex });
+    connecting.set(pipeIndex, client);
+    client.once("disconnected", () => {
+        if (connecting.get(pipeIndex) === client) connecting.delete(pipeIndex);
+        if (clients.get(pipeIndex)?.client !== client) return;
+        clients.delete(pipeIndex);
+        sendDiscordAccounts();
     });
+    try {
+        await client.login({ clientId: applicationId });
+    } catch {
+        if (connecting.get(pipeIndex) === client) connecting.delete(pipeIndex);
+        if (client.transport.socket) closeClient(client);
+        return;
+    }
+
+    if (connecting.get(pipeIndex) !== client) {
+        closeClient(client);
+        return;
+    }
+    connecting.delete(pipeIndex);
+    const entry = { client, pipeIndex, hasPresence: false, pending: Promise.resolve() };
+    clients.set(pipeIndex, entry);
+    client.on("connected", () => {
+        if (switching || clients.get(pipeIndex) !== entry) return;
+        sendDiscordAccounts();
+        queuePresence(entry, activityFor(client));
+    });
+    sendDiscordAccounts();
+    queuePresence(entry, activityFor(client));
 }
 
-// CLIENT CONNECTION — discover and connect to ALL Discord pipes
+async function handleExtensionPayload(message) {
+    if (!message.presenceData) return;
 
-async function discoverAndConnect(shouldLog = true) {
-    let connectedPipes = new Set(clients.map(c => c.pipeIndex));
+    const idle = message.presenceData === IDLE_MESSAGE;
+    const nextApplicationId = message.jsApplicationType
+        ? (message.jsApplicationType === "youtubeMusic" ? YT_MUSIC_APP_ID : YT_APP_ID)
+        : applicationId;
+    const changeApp = !idle && nextApplicationId !== applicationId;
+    if (!idle) {
+        applicationId = nextApplicationId;
+        discordAccountId = message.discordAccountId || "";
+    }
+    presenceData = idle ? null : message.presenceData;
+    if (switching) return;
+    if (changeApp) {
+        switching = true;
+        connecting.clear();
+        const oldClients = [...clients.values()];
+        await Promise.all(oldClients.map(entry => queuePresence(entry, null)));
+        clients.clear();
+        sendDiscordAccounts();
+        await Promise.all(oldClients.map(({ client }) => closeClient(client)));
+        switching = false;
+        discoverAndConnect();
+        return;
+    }
+    refreshPresence();
+}
 
-    for (let pipeIndex = 0; pipeIndex < 4; pipeIndex++) {
-        if (connectedPipes.has(pipeIndex)) continue; // already connected
+if (!IPCTransport.prototype.connect.toString().includes("getIPCAtIndex")) {
+    log(false, "FATAL_RUNTIME_ERROR: The 'discord-rpc' package is not patched. Run 'npx patch-package' in the NodeHost directory.");
+}
 
+let pending = Buffer.alloc(0);
+process.stdin.on("data", chunk => {
+    pending = Buffer.concat([pending, chunk]);
+    while (pending.length >= 4) {
+        const end = 4 + pending.readUInt32LE();
+        if (pending.length < end) break;
+        const payload = pending.subarray(4, end);
+        pending = pending.subarray(end);
         try {
-            let client = new rpc.Client({ transport: "ipc", pipeIndex: pipeIndex });
-            client.on("ready", () => {
-                sendExtensionMessage(true, `CLIENT_READY_PIPE_${pipeIndex}`);
-            });
-            
-            // Add disconnect handler to remove stale clients
-            client.on("disconnected", () => {
-                const index = clients.findIndex(c => c.pipeIndex === pipeIndex);
-                if (index !== -1) {
-                    clients.splice(index, 1);
-                    sendExtensionMessage(true, `CLIENT_DISCONNECTED_PIPE_${pipeIndex}`);
-                }
-            });
-            
-            await client.login({ clientId: currentApplication.id });
-            clients.push({ client, pipeIndex: pipeIndex, ready: true });
-            sendExtensionMessage(true, `CONNECTED_TO_PIPE_${pipeIndex}`);
-        } catch (err) {
-            // pipe not available or connection failed, skip
-        }
-    }
-
-    if (shouldLog) {
-        if (clients.length === 0) {
-            sendExtensionMessage(false, "NO_DISCORD_CLIENTS_CONNECTED");
-        } else {
-            sendExtensionMessage(true, `CONNECTED_TO_${clients.length}_DISCORD_CLIENTS`);
-        }
-    }
-}
-
-// Initial connection
-discoverAndConnect();
-
-// Periodically check for new Discord clients
-const clientDiscoveryInterval = setInterval(() => discoverAndConnect(false), 10000);
-
-// // READING DATA FROM BROWSER EXTENSION
-// // REFERENCED FROM: https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Native_messaging#app_side
-
-let payloadSize = null;
-let chunks = [];
-
-const sizeHasBeenRead = () => payloadSize !== null;
-const flushChunksQueue = () => {
-    payloadSize = null;
-    chunks.splice(0);
-};
-
-function handleExtensionPayload(json) {
-    if (json.jsApplicationType && json.jsApplicationType != currentApplication.type) {
-        currentApplication.type = json.jsApplicationType;
-        currentApplication.id = (currentApplication.type == "youtube") ? YT_APP_ID : YT_MUSIC_APP_ID;
-
-        async function resetPresence() {
-            // Destroy all existing clients
-            for (const entry of clients) {
-                try {
-                    await entry.client.destroy();
-                } catch (e) {
-                    // ignore destroy errors
-                }
+            const message = JSON.parse(payload);
+            if (message.getNativeVersion) {
+                // Version and capability replies do not depend on Discord connections.
+                sendNativeMessage({ nativeVersion: version });
+                sendDiscordAccounts();
+            } else {
+                handleExtensionPayload(message).catch(error => log(false, `FATAL_RUNTIME_ERROR: ${error}`));
             }
-            clients = [];
-
-            // Reconnect all with new app ID
-            await discoverAndConnect();
-
-            // Update presence on all new clients
-            updatePresence(json.presenceData, 0);
-        }
-        clearPresence(resetPresence);
-    }
-    else {
-        updatePresence(json.presenceData, 0);
-    }
-}
-
-const processData = () => {
-    const stringData = Buffer.concat(chunks);
-    if (!sizeHasBeenRead()) payloadSize = stringData.readUInt32LE(0);
-
-    if (stringData.length >= (payloadSize + 4)) {
-        const contentWithoutSize = stringData.slice(4, (payloadSize + 4));
-        flushChunksQueue();
-
-        try {
-            const json = JSON.parse(contentWithoutSize);
-            if (json.presenceData == IDLE_MESSAGE) {
-                sendExtensionMessage(true, "CLEAR_REQUEST_RECEIVED");
-                clearPresence();
-            }
-            else if (json.presenceData) {
-                sendExtensionMessage(true, "UPDATE_REQUEST_RECEIVED");
-                handleExtensionPayload(json)
-            }
-            else if (json.getNativeVersion) {
-                sendExtensionMessage(true, "VERSION_REQUEST_RECEIVED");
-                sendNativeVersion();
-            }
-        }
-        catch (err) {
-            sendExtensionMessage(false, "FATAL_RUNTIME_ERROR", err);
+        } catch (error) {
+            log(false, `FATAL_RUNTIME_ERROR: ${error}`);
         }
     }
-};
-
-process.stdin.on("readable", () => {
-    let chunk = null;
-    while ((chunk = process.stdin.read()) !== null) {
-        chunks.push(chunk);
-    }
-    if (chunks.length > 0) processData();
 });
 
+discoverAndConnect();
+const discoveryInterval = setInterval(discoverAndConnect, 10000);
 process.stdin.on("end", async () => {
-    clearInterval(clientDiscoveryInterval);
-
-    const activeClients = clients;
-    clients = [];
-    await Promise.allSettled(activeClients.map(entry => entry.client.destroy()));
+    clearInterval(discoveryInterval);
+    connecting.clear();
+    if (!switching) await Promise.all([...clients.values()].map(({ client }) => closeClient(client)));
     process.exit(0);
 });

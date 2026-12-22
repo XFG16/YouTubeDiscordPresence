@@ -8,8 +8,6 @@ https://github.com/XFG16/YouTubeDiscordPresence
 (function() {
 // MAIN VARIABLE INITIALIZATION
 const LOGGING = false;
-const VIDEO_ID_SEPARATOR_KEY = "v=";
-const PLAYLIST_SEPRATOR_KEY = "&";
 const NORMAL_MESSAGE_DELAY = 1000;
 
 const AD_SELECTOR = "div.ytp-ad-player-overlay-instream-info"; // DOCUMENT; THIS HAS TO BE DONE BECAUSE IF AN AD PLAYS IN THE MIDDLE OF A VIDEO, THEN GETPLAYERSTATE WILL STILL RETURN 1
@@ -21,6 +19,7 @@ const MINIPLAYER_LIVESTREAM_AUTHOR_SELECTOR = "#video-container #info-bar #owner
 const NO_MINIPLAYER_ATTRIBUTE = "display: none;";
 const YES_MINIPLAYER_ATRRIBUTE = "";
 const LIVESTREAM_TIME_ID = -1;
+const MUSIC_LIVESTREAM_THRESHOLD_SECONDS = 100 * 60 * 60;
 
 let documentData = new Object();
 let videoPlayer = document.getElementById("movie_player");
@@ -34,10 +33,7 @@ if (LOGGING) {
 // GET VIDEO ID FROM LINK FROM videoPlayer.getVideoUrl()
 
 function getVideoId(url) {
-    if (url.includes(VIDEO_ID_SEPARATOR_KEY)) {
-        return url.split(VIDEO_ID_SEPARATOR_KEY)[1]
-    }
-    return null;
+    return url.match(/^[^#]*?[?&]v=([^&#?]+)/)?.[1] ?? null;
 }
 
 // WEB REQUEST FOR VIDEO DATA (https://stackoverflow.com/questions/2499567/how-to-make-a-json-call-to-an-url/2499647#2499647)
@@ -96,10 +92,21 @@ function getLivestreamData() {
 // SEPARATE FUNCTION FOR GETTING VIDEO TIMES
 // HAS TO BE A SEPARATE FUNCTION BECAUSE THE OEMBED REQUEST IS ASYNCHRONOUS, WHICH CAN CAUSE THE PRESENCE TO DISPLAY THE WRONG TIME IF PUT INTO THE MAIN FUNCTION DIRECTLY
 
-function getTimeData() {
-    if (videoPlayer.getDuration() && videoPlayer.getCurrentTime()) {
-        documentData.duration = videoPlayer.getDuration();
-        documentData.timeLeft = documentData.duration - videoPlayer.getCurrentTime();
+function getTimeData(livestreamHTML = null) {
+    const duration = videoPlayer.getDuration();
+    const isLivestream = documentData.applicationType == "youtubeMusic"
+        ? duration > MUSIC_LIVESTREAM_THRESHOLD_SECONDS && (livestreamHTML || videoPlayer.getVideoData?.()?.isLive === true)
+        : livestreamHTML;
+    if (isLivestream) {
+        documentData.duration = null;
+        documentData.timeLeft = LIVESTREAM_TIME_ID;
+        return;
+    }
+
+    const currentTime = videoPlayer.getCurrentTime();
+    if (duration && currentTime) {
+        documentData.duration = duration;
+        documentData.timeLeft = duration - currentTime;
         if (documentData.timeLeft < 0) {
             documentData.timeLeft = null;
         }
@@ -113,7 +120,7 @@ function getTimeData() {
 // SEPARATE FUNCTION FOR COMMUNICATION TO PREVENT ASYNC FROM CAUSING WRONG DATA TO GET SENT
 
 function sendDocumentData() {
-    if (documentData.title && documentData.author && documentData.timeLeft) {
+    if (documentData.title && documentData.author && Number.isFinite(documentData.timeLeft)) {
         if (documentData.author.endsWith(" - Topic")) {
             documentData.author = documentData.author.slice(0, -8);
         }
@@ -122,42 +129,64 @@ function sendDocumentData() {
     }
 }
 
-// EXTRACT ALBUM FROM YOUTUBE MUSIC DOM
-
-function extractAlbumFromDOM() {
-    if (!window.location.href.includes("music.youtube")) return null;
-    const byline =
-        document.querySelector('yt-formatted-string.byline.ytmusic-player-bar') ||
+function getMusicByline() {
+    return document.querySelector('yt-formatted-string.byline.ytmusic-player-bar') ||
         document.querySelector('.subtitle.ytmusic-player-bar yt-formatted-string.byline') ||
-        document.querySelector('ytmusic-player-bar .byline');
+        document.querySelector('ytmusic-player-bar .byline') ||
+        document.querySelector('.ytmusicTrackInfoByline');
+}
 
-    if (!byline) return null;
+function isPlaying() {
+    return videoPlayer && videoPlayer.getPlayerState() == 1 && document.querySelector(AD_SELECTOR) == null;
+}
 
-    const links = byline.querySelectorAll('a');
-
-    return links.length >= 2
-        ? (links[links.length - 1].textContent?.trim() || null)
-        : null;
+function isCurrentPlayback(videoId) {
+    return isPlaying() && documentData.videoId === videoId && getVideoId(videoPlayer.getVideoUrl()) === videoId;
 }
 
 // SEPARATE FUNCTION FOR LIVESTREAM DATA OR MINIPLAYERS THAT INCLUDE THE AUTHOR
 
 function handleYouTubeData() {
     let livestreamHTML = videoPlayer.querySelector(LIVESTREAM_ELEMENT_SELECTOR);
-    documentData.videoId = getVideoId(videoPlayer.getVideoUrl());
+    const videoId = getVideoId(videoPlayer.getVideoUrl());
+    documentData.videoId = videoId;
     documentData.applicationType = window.location.href.includes("music.youtube") ? "youtubeMusic" : "youtube";
-    documentData.album = extractAlbumFromDOM();
+    documentData.album = null;
+    documentData.musicTitle = null;
+    documentData.musicArtists = null;
+    if (documentData.applicationType == "youtubeMusic") {
+        const mediaMetadata = navigator.mediaSession?.metadata;
+        const trackTitle = document.querySelector('.title.ytmusic-player-bar, .ytmusicTrackInfoTitle');
+        documentData.musicTitle = trackTitle?.textContent.trim() || mediaMetadata?.title?.trim() || null;
+        const byline = getMusicByline();
+        const [artistText, albumText, year] = byline?.textContent.split("•") || [];
+        documentData.musicArtists = artistText?.trim().replace(/\s+/g, " ") ||
+            mediaMetadata?.artist?.trim() || null;
+        if (videoId?.length !== 11) {
+            // Only send current exclusion fields while the player has no usable ID.
+            const { applicationType, musicTitle, musicArtists } = documentData;
+            window.dispatchEvent(new CustomEvent("SendToLoader", {
+                detail: { applicationType, videoId, musicTitle, musicArtists }
+            }));
+            return;
+        }
+        const albumLink = byline?.querySelector('a[href*="browse/MPRE"], a[href*="list=OLAK5uy"]');
+        documentData.album = albumLink?.textContent.trim() || mediaMetadata?.album?.trim() ||
+            (/^\d{4}$/.test(year?.trim()) && albumText?.trim()) || null;
+    }
 
     documentData.thumbnailUrl = `https://i.ytimg.com/vi/${documentData.videoId}/mqdefault.jpg`;
 
     if (!livestreamHTML) {
-        getOEmbedJSON(documentData.videoId).then(data => { // TRY USING OEMBED FIRST
+        getOEmbedJSON(videoId).then(data => { // TRY USING OEMBED FIRST
+            if (!isCurrentPlayback(videoId)) return;
             documentData.title = data.title;
             documentData.author = data.author_name;
             documentData.channelUrl = data.author_url;
             getTimeData();
             sendDocumentData();
         }).catch(error => { // IF THAT DOESN'T WORK, USE SELECTORS
+            if (!isCurrentPlayback(videoId)) return;
             getLivestreamData();
             getTimeData();
             sendDocumentData();
@@ -166,7 +195,7 @@ function handleYouTubeData() {
     }
     else { // ALWAYS USE SELECTORS FOR LIVESTREAMS
         getLivestreamData();
-        documentData.timeLeft = LIVESTREAM_TIME_ID;
+        getTimeData(livestreamHTML);
         sendDocumentData();
     }
 }
@@ -177,7 +206,7 @@ setInterval(function () {
     if (!videoPlayer) {
         videoPlayer = document.getElementById("movie_player");
     }
-    if (videoPlayer && videoPlayer.getPlayerState() == 1 && document.querySelector(AD_SELECTOR) == null) {
+    if (isPlaying()) {
         handleYouTubeData();
     }
 }, NORMAL_MESSAGE_DELAY);

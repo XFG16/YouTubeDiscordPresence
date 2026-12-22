@@ -8,7 +8,7 @@ function loadBackground() {
     const context = vm.createContext({
         URL, setTimeout() {}, setInterval() {},
         chrome: {
-            storage: { sync: { get() {}, set() {} }, onChanged: event },
+            storage: { local: { get() {}, set() {} }, sync: { get() {}, set() {} }, onChanged: event },
             tabs: { onRemoved: event },
             runtime: {
                 onStartup: event, onMessage: event, onInstalled: event, onUpdateAvailable: event,

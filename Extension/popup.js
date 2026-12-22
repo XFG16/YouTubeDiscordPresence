@@ -130,42 +130,56 @@ function addIeElement(text, key, isDocumentInitializing) {
 // SECTION 3: DOCUMENT INITIALIZATION AND INTERACTION
 // ==================================================
 
-// SET KNOWN VALUES WHEN POP.JS IS INITIALIZED
+function initializeDesktopStatus() {
+    const connectionWarning = document.getElementById("clientErrorContainer");
+    const versionWarning = document.getElementById("versionWarningContainer");
+    const desktopVersion = document.getElementById("desktopVersion");
+    const statusKeys = ["nativeVersion", "nativeVersionStatus", "isNativeConnected"];
 
-function initializeDocument(tab) {
-    // INCORRECT OS ERROR
-    chrome.runtime.getPlatformInfo(function(info) {
-        if (info.os != "win") {
+    chrome.storage.sync.get("minimizeVersionWarning", function (result) {
+        if (result.minimizeVersionWarning) {
+            versionWarning.querySelector(".minimizeBody").style.display = "none";
+            versionWarning.style.paddingBottom = "10px";
+            versionWarning.querySelector("span.returnBack").innerHTML = "+";
+        }
+    });
+
+    chrome.runtime.getPlatformInfo(function (info) {
+        const isWindows = info.os === "win";
+        if (!isWindows) {
             document.getElementById("osIncompatibleContainer").style.display = "block";
         }
-        else {
-            // NODE CONNECTION ERROR
-            chrome.storage.sync.get("isNativeConnected", function (result) {
-                if (result.isNativeConnected == false) {
-                    document.getElementById("clientErrorContainer").style.display = "block";
-                }
-                else {
-                    // VERSION WARNING ERROR - only show if native app is connected
-                    chrome.storage.sync.get("nativeVersionStatus", function (result) {
-                        if (result.nativeVersionStatus == -1) {
-                            let versionWarningContainer = document.getElementById("versionWarningContainer");
-                            let versionWarningMinimizeBody = versionWarningContainer.querySelector(".minimizeBody");
-                            let versionWarningReturnBack = versionWarningContainer.querySelector("span.returnBack");
-                            
-                            versionWarningContainer.style.display = "block";
-                            chrome.storage.sync.get("minimizeVersionWarning", function (result) {
-                                if (result.minimizeVersionWarning) {
-                                    versionWarningMinimizeBody.style.display = "none";
-                                    versionWarningContainer.style.paddingBottom = "10px";
-                                    versionWarningReturnBack.innerHTML = "+";
-                                }
-                            });
-                        }
-                    });
+
+        function refresh() {
+            chrome.storage.local.get(statusKeys, function (result) {
+                const connected = result.isNativeConnected;
+                connectionWarning.style.display = isWindows && connected === false ? "block" : "none";
+                versionWarning.style.display = isWindows && connected === true && result.nativeVersionStatus === -1
+                    ? "block" : "none";
+
+                if (result.nativeVersion) {
+                    desktopVersion.textContent = `Desktop: v${result.nativeVersion}`;
+                } else if (connected === true) {
+                    desktopVersion.textContent = "Desktop: Connected";
+                } else if (connected === false) {
+                    desktopVersion.textContent = "Desktop: Not connected";
+                } else {
+                    desktopVersion.textContent = "Desktop: Loading...";
                 }
             });
         }
+
+        chrome.storage.onChanged.addListener((changes, namespace) => {
+            if (namespace === "local" && statusKeys.some(key => key in changes)) refresh();
+        });
+        refresh();
     });
+}
+
+// SET KNOWN VALUES WHEN POP.JS IS INITIALIZED
+
+function initializeDocument(tab) {
+    initializeDesktopStatus();
 
     // FLASH EDIT PRESENCE
     chrome.storage.sync.get("flashEditPresence", function (result) {
@@ -306,6 +320,14 @@ function initializeDocument(tab) {
         });
     }
 
+    const youtubeMusicStatus = document.getElementById("youtubeMusicStatus");
+    chrome.storage.sync.get("youtubeMusicStatus", function (result) {
+        youtubeMusicStatus.value = result.youtubeMusicStatus;
+        if (!youtubeMusicStatus.value) {
+            youtubeMusicStatus.value = "title";
+        }
+    });
+
     // ENABLE VIDEO BUTTON IN PRESENCE
     let enableVideoButtonLabel = document.getElementById("enableVideoButtonLabel");
     chrome.storage.sync.get("enableVideoButton", function (result) {
@@ -367,19 +389,6 @@ function initializeDocument(tab) {
     const manifestData = chrome.runtime.getManifest();
     const extensionVersion = manifestData.version;
     document.getElementById("extensionVersion").textContent = `Extension: v${extensionVersion}`;
-
-    // Get desktop app version from storage
-    chrome.storage.sync.get(["nativeVersion", "nativeVersionStatus", "isNativeConnected"], function (result) {
-        const desktopVersionElement = document.getElementById("desktopVersion");
-        
-        if (result.nativeVersion) {
-            desktopVersionElement.textContent = `Desktop: v${result.nativeVersion}`;
-        } else if (result.isNativeConnected === true) {
-            desktopVersionElement.textContent = "Desktop: Connected";
-        } else if (result.isNativeConnected === false) {
-            desktopVersionElement.textContent = "Desktop: Not connected";
-        }
-    });
 }
 
 // HANDLE USER INTERACTIONS ON MAIN PAGE
@@ -729,6 +738,11 @@ function handleEditPresenceChanges() {
         });
     });
 
+    const youtubeMusicStatus = document.getElementById("youtubeMusicStatus");
+    youtubeMusicStatus.addEventListener("change", function () {
+        saveStorageKey("youtubeMusicStatus", youtubeMusicStatus.value);
+    });
+
     // VIDEO BUTTON
     let enableVideoButtonLabel = document.getElementById("enableVideoButtonLabel");
     enableVideoButtonLabel.querySelector("label.switch").addEventListener("change", function () {
@@ -782,7 +796,48 @@ function handleEditPresenceChanges() {
 
 // LOAD DOCUMENT WHEN ALL ELEMENTS ARE READY
 
+function initializeDiscordAccountSelection() {
+    const select = document.getElementById("discordAccountId");
+    const help = document.getElementById("discordAccountHelp");
+    const keys = ["discordAccounts", "discordAccountId", "isNativeConnected", "nativeVersionStatus"];
+
+    function refresh() {
+        chrome.storage.local.get(keys, function (result) {
+            const selectedId = result.discordAccountId || "";
+            const accounts = result.discordAccounts || [];
+            select.replaceChildren(new Option("All clients", ""));
+            for (const account of accounts) {
+                select.add(new Option(account.name, account.id));
+            }
+            if (selectedId && !accounts.some(account => account.id === selectedId)) {
+                select.add(new Option("Selected account (offline)", selectedId));
+            }
+            select.value = selectedId;
+            select.disabled = !accounts.length && !selectedId;
+
+            help.textContent = "";
+            if (result.isNativeConnected && !accounts.length) {
+                if (result.discordAccounts) {
+                    help.textContent = "Open Discord to see your accounts.";
+                } else if (result.nativeVersionStatus === -1) {
+                    help.textContent = "Update the desktop app to choose an account.";
+                } else if (result.nativeVersionStatus != null) {
+                    help.textContent = "Account selection is unavailable.";
+                }
+            }
+            help.hidden = !help.textContent;
+        });
+    }
+
+    select.addEventListener("change", () => chrome.storage.local.set({ discordAccountId: select.value }));
+    chrome.storage.onChanged.addListener((changes, namespace) => {
+        if (namespace === "local" && keys.some(key => key in changes)) refresh();
+    });
+    refresh();
+}
+
 window.onload = function () {
+    initializeDiscordAccountSelection();
     getCurrentTab().then(tab => {
         if (LOGGING) {
             console.log(tab.id);

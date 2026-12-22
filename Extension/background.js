@@ -19,13 +19,24 @@ const NMF = Object.freeze({ // NMF = NATIVE_MESSAGE_FORMAT (FOR HANDLING BY YTDP
 const NORMAL_MESSAGE_DELAY = 1000;
 const LIVESTREAM_TIME_ID = -1;
 const UPDATE_PRESENCE_MESSAGE = "UPDATE_PRESENCE_DATA";
-const REQUIRED_NATIVE_VERSION = "1.7.0";
+const REQUIRED_NATIVE_VERSION = "1.8.0";
+const PRESENCE_TEXT_LIMIT = 128;
 
-let nativeVersionStatus = -2;
+let nativeVersionStatus = null;
 let currentMessage = new Object();
 let previousMessage = new Object();
+const musicMetadataByTab = new Map();
 let lastUpdated = 9007199254740991;
 let isIdle = true;
+let discordAccountId;
+let nativeSupportsDiscordAccounts = false;
+
+chrome.storage.local.get("discordAccountId", function (result) {
+    if (discordAccountId === undefined) {
+        discordAccountId = result.discordAccountId || "";
+        previousMessage = {};
+    }
+});
 
 let settings = {
     enabled: true,
@@ -45,6 +56,7 @@ let settings = {
     enableTitleLink: false,
     enableChannelLink: false,
     enableThumbnailLink: false,
+    youtubeMusicStatus: "title",
     enableVideoButton: true,
     enableChannelButton: true,
     enablePlayingIcon: true,
@@ -53,8 +65,6 @@ let settings = {
 }
 
 // MUST RUN EVERY TIME BACKGROUND.JS STARTS - INITIALIZES KEYS JUST IN CASE THEY WEREN'T INITIALIZED BEFORE
-// isNativeConnected is saved separately
-
 for (const key of Object.keys(settings)) {
     chrome.storage.sync.get(key, function (result) {
         if (result[key] == undefined) {
@@ -121,7 +131,7 @@ const handleNativeMessage = (message) => {
     if (!isNativeConnected) {
         isNativeConnected = true;
         previousMessage = {};
-        saveStorageKey("isNativeConnected", true);
+        chrome.storage.local.set({ isNativeConnected: true });
     }
 
     if (LOGGING && message.data) {
@@ -132,10 +142,17 @@ const handleNativeMessage = (message) => {
             console.log(`Received from application:\n    ${message.data}`);
         }
     }
-    else if (message.nativeVersion) {
-        nativeVersionStatus = versionCompare(message.nativeVersion, REQUIRED_NATIVE_VERSION);
-        saveStorageKey("nativeVersionStatus", nativeVersionStatus);
-        saveStorageKey("nativeVersion", message.nativeVersion);
+    else if (typeof message.nativeVersion === "string") {
+        const comparison = versionCompare(message.nativeVersion, REQUIRED_NATIVE_VERSION);
+        if (!Number.isNaN(comparison)) {
+            nativeVersionStatus = comparison;
+            chrome.storage.local.set({ nativeVersionStatus, nativeVersion: message.nativeVersion });
+        }
+    }
+    else if (Array.isArray(message.discordAccounts)) {
+        if (!nativeSupportsDiscordAccounts) previousMessage = {};
+        nativeSupportsDiscordAccounts = true;
+        chrome.storage.local.set({ discordAccounts: message.discordAccounts });
     }
     else if (LOGGING) {
         console.log(`Unknown application message:\n   ${message}`);
@@ -153,7 +170,14 @@ function handleNativeDisconnect(port, error = null) {
     let portError = error || port.error || chrome.runtime.lastError;
     nativePort = null;
     isNativeConnected = false;
-    saveStorageKey("isNativeConnected", false);
+    nativeVersionStatus = null;
+    nativeSupportsDiscordAccounts = false;
+    chrome.storage.local.set({
+        isNativeConnected: false,
+        nativeVersionStatus: null,
+        nativeVersion: null,
+        discordAccounts: null
+    });
     console.log(`The YouTubeDiscordPresence desktop component was not properly installed${portError ? `: ${portError.message}` : "."}\nVisit https://github.com/XFG16/YouTubeDiscordPresence#installation`);
 }
 
@@ -190,10 +214,13 @@ function assertNativeExistence(callback = null) {
     if (callback && isNativeConnected) callback();
 }
 
+chrome.storage.local.set({
+    isNativeConnected: null,
+    nativeVersionStatus: null,
+    nativeVersion: null,
+    discordAccounts: null
+});
 assertNativeExistence();
-setTimeout(() => {
-    if (nativeVersionStatus == -2) saveStorageKey("nativeVersionStatus", -1);
-}, 1000);
 setInterval(() => {
     assertNativeExistence();
 }, 3000);
@@ -206,36 +233,48 @@ function saveStorageKey(key, value) {
     chrome.storage.sync.set(saveObject);
 }
 
-// PARSE YOUTUBE URLS (https://stackoverflow.com/questions/3452546/how-do-i-get-the-youtube-video-id-from-a-url)
-
-function getVideoId(url) {
-    let regExp = /^.*((youtu.be\/)|(v\/)|(\/u\/\w\/)|(embed\/)|(watch\?))\??v?=?([^#&?]*).*/;
-    let match = url.match(regExp);
-    return (match && match[7].length == 11) ? match[7] : null;
+function getVideoId(value) {
+    const link = value.trim().replace(/^(?:https?:)?\/\//i, "");
+    if (!link.includes("/")) return null;
+    let url;
+    try {
+        url = new URL("https://" + link);
+    } catch {
+        return null;
+    }
+    const host = url.hostname.replace(/\.$/, "");
+    if (!/^(?:[\w-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtu\.be)$/.test(host)) return null;
+    let id;
+    if (host.endsWith("youtu.be")) id = url.pathname.split("/")[1];
+    else if (/^\/watch\/?$/.test(url.pathname)) id = url.searchParams.get("v")?.split("?", 1)[0];
+    else id = url.pathname.match(/^\/(?:shorts|live|embed|v|u\/\w+)\/([^/]+)/)?.[1];
+    return id?.length === 11 ? id : null;
 }
 
 // CHECK WHETHER OR NOT VIDEO/CHANNEL TITLE OR VIDEO ID IS EXCLUDED
 
-function isExcluded(title, author, videoUrl) {
+function isExcludedText(text) {
+    if (!text) return false;
+    return settings.videoExclusionsList.includes(text) ||
+        settings.keywordExclusionsList.some(keyword => text.toLowerCase().includes(keyword.toLowerCase()));
+}
+
+function isExcluded({ title, author, videoId, applicationType, musicTitle, musicArtists, scriptId }, tabId = scriptId) {
     if (settings.enableExclusions == false) {
         return false;
     }
-    for (let i = 0; i < settings.videoExclusionsList.length; ++i) {
-        excludedVideoId = getVideoId(settings.videoExclusionsList[i]);
-        if (excludedVideoId && getVideoId(videoUrl) == excludedVideoId) {
-            return true;
+    const fields = [title, author];
+    if (applicationType === "youtubeMusic") {
+        const known = musicMetadataByTab.get(tabId);
+        if (known && known.videoId === videoId) {
+            musicTitle ||= known.musicTitle;
+            musicArtists ||= known.musicArtists;
         }
-        if (title == settings.videoExclusionsList[i] || author == settings.videoExclusionsList[i]) {
-            return true;
-        }
+        if (musicTitle) fields.push(musicTitle);
+        if (musicArtists) fields.push(musicArtists);
     }
-    for (let i = 0; i < settings.keywordExclusionsList.length; ++i) {
-        let keyword = settings.keywordExclusionsList[i].toLowerCase();
-        if (title.toLowerCase().includes(keyword) || author.toLowerCase().includes(keyword)) {
-            return true;
-        }
-    }
-    return false;
+    return fields.some(isExcludedText) ||
+        Boolean(videoId && settings.videoExclusionsList.some(exclusion => getVideoId(exclusion) === videoId));
 }
 
 // CHECK WHETHER OR NOT VIDEO/CHANNEL TITLE OR VIDEO ID IS INCLUDED
@@ -245,7 +284,7 @@ function isIncluded(title, author, videoId) {
         return true;
     }
     for (let i = 0; i < settings.videoInclusionsList.length; ++i) {
-        includedVideoId = getVideoId(settings.videoInclusionsList[i]);
+        const includedVideoId = getVideoId(settings.videoInclusionsList[i]);
         if (includedVideoId && videoId == includedVideoId) {
             return true;
         }
@@ -277,6 +316,7 @@ chrome.runtime.onStartup.addListener(function () {
 // REMOVE ENABLEONTHISTAB WHEN TAB IS CLOSED
 
 chrome.tabs.onRemoved.addListener(function (tab) {
+    musicMetadataByTab.delete(tab);
     chrome.storage.sync.get("tabEnabledList", function (result) {
         let newTabEnabledList = result.tabEnabledList;
         if (tab in newTabEnabledList) {
@@ -289,6 +329,14 @@ chrome.tabs.onRemoved.addListener(function (tab) {
 // DETECT CHANGE IN ENABLED SETTING
 
 chrome.storage.onChanged.addListener(function (changes, namespace) {
+    if (namespace === "local" && changes.discordAccountId) {
+        discordAccountId = changes.discordAccountId.newValue || "";
+        previousMessage = {};
+        // An older host would broadcast a presence update to every account.
+        if (discordAccountId && !nativeSupportsDiscordAccounts) sendNativeMessage(IDLE_DATA_OBJECT);
+    }
+    if (namespace !== "sync") return;
+
     for (let [key, { oldValue, newValue }] of Object.entries(changes)) {
         if (LOGGING) {
             console.log("the key {", key, "} has been changed from", oldValue, "to", newValue)
@@ -314,14 +362,47 @@ function isApplicationTypeEnabled(applicationType) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.messageType == UPDATE_PRESENCE_MESSAGE && (sender.tab.id == currentMessage.scriptId || currentMessage.scriptId == null) && !isExcluded(message.title, message.author, message.videoId) && isIncluded(message.title, message.author, message.videoId) && isApplicationTypeEnabled(message.applicationType)) {
-        if (!(sender.tab.id in settings.tabEnabledList)) {
-            settings.tabEnabledList[sender.tab.id] = true;
+    if (message.messageType !== UPDATE_PRESENCE_MESSAGE) return;
+    // Keep exclusion checks stable if the player temporarily loses its byline or title.
+    const tabId = sender.tab.id;
+    message.videoId = message.videoId?.split(/[&#?]/, 1)[0];
+    if (message.applicationType === "youtubeMusic") {
+        const { videoId } = message;
+        let known = musicMetadataByTab.get(tabId);
+        if (videoId?.length !== 11) {
+            // Unidentified samples can reveal an exclusion, never lift one.
+            if (known && isExcluded(message, tabId)) {
+                if (isExcludedText(message.musicTitle)) known.musicTitle = message.musicTitle;
+                if (isExcludedText(message.musicArtists)) known.musicArtists = message.musicArtists;
+                if (tabId === currentMessage.scriptId) idleCallback();
+            }
+            return;
         }
-        if (settings.tabEnabledList[sender.tab.id]) {
-            currentMessage.scriptId = sender.tab.id;
+        if (known?.videoId !== videoId) {
+            known = { videoId };
+            musicMetadataByTab.set(tabId, known);
+        }
+        if (message.musicTitle) known.musicTitle = message.musicTitle;
+        if (message.musicArtists) known.musicArtists = message.musicArtists;
+    } else {
+        musicMetadataByTab.delete(tabId);
+    }
+    if (currentMessage.scriptId != null && tabId !== currentMessage.scriptId) return;
+    if (isExcluded(message, tabId)) {
+        // Music metadata can reveal an exclusion after the first update.
+        if (tabId === currentMessage.scriptId) idleCallback();
+        return;
+    }
+    if (isIncluded(message.title, message.author, message.videoId) && isApplicationTypeEnabled(message.applicationType)) {
+        if (!(tabId in settings.tabEnabledList)) {
+            settings.tabEnabledList[tabId] = true;
+        }
+        if (settings.tabEnabledList[tabId]) {
+            currentMessage.scriptId = tabId;
             currentMessage.title = message.title;
             currentMessage.author = message.author;
+            currentMessage.musicTitle = message.musicTitle;
+            currentMessage.musicArtists = message.musicArtists;
             currentMessage.album = message.album;
             currentMessage.timeLeft = message.timeLeft;
             currentMessage.duration = message.duration;
@@ -346,12 +427,19 @@ const IDLE_DATA_OBJECT = {
 };
 
 function idleCallback() {
-    if (LOGGING) console.log("Idle data sent:\n    #*IDLE*#");
-    sendNativeMessage(IDLE_DATA_OBJECT);
+    if (!isIdle) {
+        if (LOGGING) console.log("Idle data sent:\n    #*IDLE*#");
+        sendNativeMessage(IDLE_DATA_OBJECT);
+    }
 
-    currentMessage.scriptId = null;
+    currentMessage = {};
     previousMessage = {};
     isIdle = true;
+}
+
+function truncatePresenceText(text, limit = PRESENCE_TEXT_LIMIT) {
+    // Drop a high surrogate if the limit splits a Unicode character.
+    return text.substring(0, limit).replace(/[\uD800-\uDBFF]$/, "");
 }
 
 // FOR 1.5.2 OR ABOVE, ALL PRESENCE DATA WILL BE HANDLED AND SENT IN THE EXTENSION UNDER presenceData. OTHER OBJECT KEY PAIRS ARE FOR BACKWARDS COMPATIBILITY
@@ -377,24 +465,26 @@ function getChannelLink(value) {
 }
 
 function generatePresenceData() {
+    const isYouTubeMusic = currentMessage.applicationType == "youtubeMusic";
+    const author = isYouTubeMusic ? currentMessage.musicArtists || currentMessage.author : currentMessage.author;
     let stateData = "";
     let activityType = 3; // Activity: Watching
     if (currentMessage.timeLeft != LIVESTREAM_TIME_ID) {
-        stateData = settings.addByAuthor ? `by ${currentMessage.author}` : currentMessage.author;
+        stateData = settings.addByAuthor ? `by ${author}` : author;
     }
     else {
-        stateData = settings.addByAuthor ? `[LIVE] on ${currentMessage.author}` : currentMessage.author;
+        stateData = settings.addByAuthor ? `[LIVE] on ${author}` : author;
     }
 
     // large_text and details must be >1 char long, pad with zws
     let paddedTitle = currentMessage.title.padEnd(2, '\u200b');
-    let largeHoverText = (currentMessage.album ? currentMessage.album.padEnd(2, '\u200b') : paddedTitle).substring(0, 128);
+    let largeHoverText = truncatePresenceText(currentMessage.album ? currentMessage.album.padEnd(2, '\u200b') : paddedTitle);
 
     let assetsData = {
         large_image: "youtube3",
         large_text: largeHoverText
     };
-    if (currentMessage.applicationType == "youtubeMusic") {
+    if (isYouTubeMusic) {
         activityType = 2; // Activity: Listening
         
         if (settings.useThumbnailIcon) {
@@ -422,8 +512,8 @@ function generatePresenceData() {
 
     let timeStampsData = {};
     if (currentMessage.timeLeft != LIVESTREAM_TIME_ID) {
-        timeStampsData.start = Date.now() - ((currentMessage.duration - currentMessage.timeLeft) * 1000);
-        timeStampsData.end = Date.now() + (currentMessage.timeLeft * 1000);
+        timeStampsData.start = Math.round(Date.now() - ((currentMessage.duration - currentMessage.timeLeft) * 1000));
+        timeStampsData.end = Math.round(Date.now() + (currentMessage.timeLeft * 1000));
     }
     else {
         timeStampsData.start = Date.now();
@@ -431,7 +521,7 @@ function generatePresenceData() {
 
     let buttonsData = [];
     if (settings.enableVideoButton && currentMessage.videoUrl) {
-        if (currentMessage.applicationType == "youtubeMusic") {
+        if (isYouTubeMusic) {
             buttonsData.push({
                 label: "Listen Along",
                 url: currentMessage.videoUrl
@@ -458,14 +548,32 @@ function generatePresenceData() {
     }
 
     let presenceData = {
-        details: paddedTitle.substring(0, 128),
-        state: stateData.substring(0, 128),
+        details: truncatePresenceText(paddedTitle),
+        state: truncatePresenceText(stateData),
         assets: assetsData,
         timestamps: timeStampsData,
         type: activityType,
     };
-    if (currentMessage.applicationType == "youtubeMusic") {
-        presenceData.status_display_type = 2; // Show song name as status instead of "YouTube Music"
+    if (isYouTubeMusic) {
+        presenceData.status_display_type = 2; // Use details for the member-list status.
+        if (settings.youtubeMusicStatus == "artist") {
+            presenceData.status_display_type = 1; // Use state for the member-list status.
+            presenceData.state = truncatePresenceText(author.padEnd(2, '\u200b'));
+        }
+        else if (settings.youtubeMusicStatus == "titleAndArtist") {
+            const separator = " - ";
+            let songTitle = currentMessage.musicTitle || currentMessage.title;
+            const artistPrefix = author + separator;
+            if (songTitle.startsWith(artistPrefix)) {
+                songTitle = songTitle.slice(artistPrefix.length).trimStart() || songTitle;
+            }
+            const textBudget = PRESENCE_TEXT_LIMIT - separator.length;
+            // Leave space for the artist even when the title is long.
+            const artistLimit = Math.max(Math.floor(textBudget / 2), textBudget - songTitle.length);
+            const statusArtist = truncatePresenceText(author, artistLimit);
+            const statusTitle = truncatePresenceText(songTitle, textBudget - statusArtist.length);
+            presenceData.details = statusTitle + separator + statusArtist;
+        }
     }
     const watchLink = getWatchLink(currentMessage.videoId, currentMessage.applicationType);
     if (settings.enableTitleLink && watchLink) {
@@ -486,6 +594,8 @@ function generatePresenceData() {
 }
 
 function updateCallback() {
+    if (discordAccountId === undefined || (discordAccountId && !nativeSupportsDiscordAccounts)) return;
+
     let dataObject = {
         cppData: NMF.TITLE + currentMessage.title + NMF.AUTHOR + currentMessage.author + NMF.TIME_LEFT + Math.round(currentMessage.timeLeft) + NMF.END,
         jsTitle: currentMessage.title,
@@ -501,43 +611,55 @@ function updateCallback() {
             addByAuthor: settings.addByAuthor
         },
         jsApplicationType: currentMessage.applicationType,
+        discordAccountId,
         presenceData: generatePresenceData()
 
     };
 
     if (LOGGING) console.log("Presence data:", dataObject);
-    sendNativeMessage(dataObject);
+    if (sendNativeMessage(dataObject)) {
+        previousMessage.sentDuration = currentMessage.duration;
+        previousMessage.sentEnd = dataObject.presenceData.timestamps.end;
+    }
 }
 
 let pipeInterval = setInterval(function () {
-    let inclusionExclusionStatus = false;
-    if (!(Object.keys(currentMessage).length == 0) && (isExcluded(currentMessage.title, currentMessage.author, currentMessage.videoUrl) || !isIncluded(currentMessage.title, currentMessage.author, currentMessage.videoId))) {
-        inclusionExclusionStatus = true;
-    }
-    let delaySinceUpdate = new Date().getTime() - lastUpdated;
-    if (!settings.enabled || !(currentMessage.scriptId in settings.tabEnabledList) || delaySinceUpdate >= 3 * NORMAL_MESSAGE_DELAY || inclusionExclusionStatus) {
-        if (!isIdle) {
-            assertNativeExistence(idleCallback);
-        }
+    if (!currentMessage.applicationType) return;
+    const now = Date.now();
+    const delaySinceUpdate = now - lastUpdated;
+    if (!settings.enabled || !settings.tabEnabledList[currentMessage.scriptId] ||
+        !isApplicationTypeEnabled(currentMessage.applicationType) || delaySinceUpdate >= 3 * NORMAL_MESSAGE_DELAY ||
+        isExcluded(currentMessage) || !isIncluded(currentMessage.title, currentMessage.author, currentMessage.videoId)) {
+        idleCallback();
         return;
     }
     if (delaySinceUpdate >= 2 * NORMAL_MESSAGE_DELAY) {
         currentMessage.scriptId = null;
+        return;
     }
 
-    let skipMessage = false;
-    if (previousMessage.timeLeft >= currentMessage.timeLeft && ((1000 * (previousMessage.timeLeft - currentMessage.timeLeft) < 2 * NORMAL_MESSAGE_DELAY) || (previousMessage.timeLeft == LIVESTREAM_TIME_ID && currentMessage.timeLeft != LIVESTREAM_TIME_ID))) {
-        skipMessage = true;
-    }
-    const sameMedia = previousMessage.videoId === currentMessage.videoId &&
+    const sameLiveStatus = (previousMessage.timeLeft == LIVESTREAM_TIME_ID) === (currentMessage.timeLeft == LIVESTREAM_TIME_ID);
+    // At the live edge the duration can grow while timeLeft stays constant.
+    const endMoved = lastUpdated !== previousMessage.lastUpdated &&
+        currentMessage.duration > previousMessage.sentDuration &&
+        (now + currentMessage.timeLeft * 1000 - previousMessage.sentEnd >= 2 * NORMAL_MESSAGE_DELAY ||
+            (currentMessage.timeLeft > 0 && now >= previousMessage.sentEnd));
+    const skipMessage = sameLiveStatus && !endMoved && previousMessage.timeLeft >= currentMessage.timeLeft &&
+        1000 * (previousMessage.timeLeft - currentMessage.timeLeft) < 2 * NORMAL_MESSAGE_DELAY;
+    const youtubeMusicStatus = currentMessage.applicationType == "youtubeMusic" ? settings.youtubeMusicStatus : null;
+    const musicTitle = youtubeMusicStatus == "titleAndArtist" ? currentMessage.musicTitle : null;
+    if (!(previousMessage.applicationType === currentMessage.applicationType &&
+        previousMessage.videoId === currentMessage.videoId &&
         previousMessage.channelUrl === currentMessage.channelUrl &&
-        previousMessage.title === currentMessage.title &&
-        previousMessage.author === currentMessage.author &&
-        previousMessage.album === currentMessage.album &&
-        previousMessage.thumbnailUrl === currentMessage.thumbnailUrl &&
-        previousMessage.applicationType === currentMessage.applicationType;
-    if (!sameMedia || !skipMessage) {
-        if (nativeVersionStatus < 0) {
+        previousMessage.title == currentMessage.title &&
+        previousMessage.author == currentMessage.author &&
+        previousMessage.musicTitle == musicTitle &&
+        previousMessage.musicArtists == currentMessage.musicArtists &&
+        previousMessage.youtubeMusicStatus == youtubeMusicStatus &&
+        previousMessage.album == currentMessage.album &&
+        previousMessage.thumbnailUrl == currentMessage.thumbnailUrl &&
+        skipMessage)) {
+        if (nativeVersionStatus === null) {
             function getNativeVersion() {
                 sendNativeMessage({ getNativeVersion: true });
             }
@@ -549,8 +671,12 @@ let pipeInterval = setInterval(function () {
     previousMessage.applicationType = currentMessage.applicationType;
     previousMessage.videoId = currentMessage.videoId;
     previousMessage.channelUrl = currentMessage.channelUrl;
+    previousMessage.lastUpdated = lastUpdated;
     previousMessage.title = currentMessage.title;
     previousMessage.author = currentMessage.author;
+    previousMessage.musicTitle = musicTitle;
+    previousMessage.musicArtists = currentMessage.musicArtists;
+    previousMessage.youtubeMusicStatus = youtubeMusicStatus;
     previousMessage.album = currentMessage.album;
     previousMessage.timeLeft = currentMessage.timeLeft;
     previousMessage.thumbnailUrl = currentMessage.thumbnailUrl;
