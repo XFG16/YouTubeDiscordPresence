@@ -226,30 +226,6 @@ body {
     overflow-y: auto;
 }
 
-#editPresenceBody .returnBack {
-    margin-top: 0;
-}
-
-#editPresenceBody p.settingsOption {
-    clear: both;
-    display: flex;
-    align-items: center;
-    padding-block: 5px;
-    line-height: 22px;
-}
-
-#editPresenceBody .switch {
-    order: 1;
-}
-
-#editPresenceBody .switchStatus {
-    margin: 0 8px 0 auto;
-}
-
-#editPresenceBody .settingsCategory {
-    margin-top: 5px;
-}
-
 .settingsOption.selectRow {
     display: flex;
     align-items: center;

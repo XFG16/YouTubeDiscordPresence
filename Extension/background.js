@@ -53,8 +53,6 @@ let settings = {
 
     enableYouTube: true,
     enableYouTubeMusic: true,
-    enableTitleLink: false,
-    enableChannelLink: false,
     youtubeMusicStatus: "title",
     enableVideoButton: true,
     enableChannelButton: true,
@@ -341,8 +339,7 @@ chrome.storage.onChanged.addListener(function (changes, namespace) {
             console.log("the key {", key, "} has been changed from", oldValue, "to", newValue)
         }
         settings[key] = newValue;
-        // Refresh links even when playback hasn't changed.
-        if (oldValue !== newValue && ["enableTitleLink", "enableChannelLink", "enableChannelButton", "useThumbnailIcon"].includes(key)) {
+        if (oldValue !== newValue && ["enableChannelButton", "useThumbnailIcon"].includes(key)) {
             previousMessage = {};
         }
     }
@@ -571,16 +568,16 @@ function generatePresenceData() {
         }
     }
     const watchLink = getWatchLink(currentMessage.videoId, currentMessage.applicationType);
-    if (settings.enableTitleLink && watchLink) {
+    if (watchLink) {
         presenceData.details_url = watchLink;
     }
     const artistLink = isYouTubeMusic && currentMessage.musicArtists && getChannelLink(currentMessage.musicArtistUrl);
     const channelLink = artistLink || getChannelLink(currentMessage.channelUrl);
-    if (settings.enableChannelLink && channelLink) {
+    if (channelLink) {
         presenceData.state_url = channelLink;
-    }
-    if (settings.enableChannelButton && channelLink) {
-        buttonsData.push({ label: "View Channel", url: channelLink });
+        if (settings.enableChannelButton) {
+            buttonsData.push({ label: "View Channel", url: channelLink });
+        }
     }
     if (buttonsData.length > 0) {
         presenceData.buttons = buttonsData;

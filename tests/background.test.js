@@ -52,8 +52,8 @@ function startBackground(settings = {}) {
     };
 }
 
-test("Music keeps the artist name when linking to the uploader and respects both switches", () => {
-    const app = startBackground({ youtubeMusicStatus: "artist", enableChannelLink: true });
+test("Music keeps the artist name and uploader link when the channel button is disabled", () => {
+    const app = startBackground({ youtubeMusicStatus: "artist" });
     const channelUrl = "https://www.youtube.com/@label";
     app.play({ channelUrl });
     app.tick();
@@ -66,22 +66,15 @@ test("Music keeps the artist name when linking to the uploader and respects both
     assert.equal(song.state_url, channelUrl);
     assert.equal(song.buttons[1].url, channelUrl);
 
-    app.play({ channelUrl, musicArtists: "Label", timeLeft: 118 });
+    app.setSetting("enableChannelButton", false);
+    app.play({ channelUrl, musicArtists: "Singer", timeLeft: 118 });
     app.tick();
     assert.equal(app.sent[2].presenceData.state_url, channelUrl);
-    app.setSetting("enableChannelLink", false);
-    app.play({ channelUrl, musicArtists: "Label", timeLeft: 117 });
-    app.tick();
-    assert.equal(app.sent[3].presenceData.state_url, undefined);
-    assert.equal(app.sent[3].presenceData.buttons[1].url, channelUrl);
-    app.setSetting("enableChannelButton", false);
-    app.play({ channelUrl, musicArtists: "Label", timeLeft: 116 });
-    app.tick();
-    assert.equal(app.sent[4].presenceData.buttons.length, 1);
+    assert.equal(app.sent[2].presenceData.buttons.length, 1);
 });
 
 test("a late Music artist link updates both the name and View Channel", () => {
-    const app = startBackground({ enableChannelLink: true });
+    const app = startBackground();
     const song = { musicArtists: "BTS", author: "HYBE LABELS", channelUrl: "https://www.youtube.com/@HYBELABELS" };
     const musicArtistUrl = "https://music.youtube.com/channel/UC9vrvNSL3xcWGSkV86REBSg";
     app.play(song);
