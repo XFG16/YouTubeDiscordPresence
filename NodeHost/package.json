@@ -4,6 +4,7 @@
   "description": "NodeJS version of the YouTubeDiscordPresence desktop component",
   "main": "src/app.js",
   "scripts": {
+    "prestart": "node scripts/precompile.js",
     "start": "node src/app.js",
     "test": "node --test ../tests/background.test.js ../tests/content.test.js test/ipc.test.js",
     "postinstall": "patch-package --error-on-fail",
