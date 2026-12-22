@@ -70,6 +70,18 @@ test("disabling a tab or app prevents replay on a new account", () => {
     }
 });
 
+test("video URL exclusions ignore player URL parameters and fragments", () => {
+    const app = startBackground({ enableExclusions: true, videoExclusionsList: ["https://youtu.be/abcdefghijk"] });
+    for (const suffix of ["", "&list=playlist", "#t=60", "?feature=share"]) {
+        app.play({ applicationType: "youtube", videoId: "abcdefghijk" + suffix });
+        app.tick();
+        assert.equal(app.sent.length, 0, suffix);
+    }
+    app.play({ applicationType: "youtube", videoId: "12345678901#t=60" });
+    app.tick();
+    assert.equal(app.sent.length, 1);
+});
+
 test("late artist exclusion clears the active track before an account switch", () => {
     const app = startBackground({ enableExclusions: true, videoExclusionsList: ["Artist"] });
     app.play();
@@ -83,11 +95,11 @@ test("late artist exclusion clears the active track before an account switch", (
         app.tick();
         assert.equal(app.sent.length, 2);
     }
-    app.play({ musicArtists: null, videoId: "abcdefghijk&list=playlist" });
-    app.tick();
-    app.play({ musicArtists: null });
-    app.tick();
-    assert.equal(app.sent.length, 2);
+    for (const suffix of ["&list=playlist", "#t=60", "?feature=share", ""]) {
+        app.play({ musicArtists: null, videoId: "abcdefghijk" + suffix });
+        app.tick();
+        assert.equal(app.sent.length, 2, suffix);
+    }
     app.play({ title: "Next", videoId: "12345678901" });
     app.tick();
     assert.equal(app.sent[2].discordAccountId, "B");

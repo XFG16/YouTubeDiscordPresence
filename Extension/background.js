@@ -238,6 +238,10 @@ function getVideoId(url) {
     return (match && match[7].length == 11) ? match[7] : null;
 }
 
+function normalizeVideoId(videoId) {
+    return videoId?.split(/[&#?]/, 1)[0];
+}
+
 // CHECK WHETHER OR NOT VIDEO/CHANNEL TITLE OR VIDEO ID IS EXCLUDED
 
 function isExcludedText(text) {
@@ -250,7 +254,7 @@ function isExcluded({ title, author, videoId, applicationType, musicTitle, music
     if (settings.enableExclusions == false) {
         return false;
     }
-    const id = videoId?.split("&", 1)[0];
+    const id = normalizeVideoId(videoId);
     const fields = [title, author];
     if (applicationType === "youtubeMusic") {
         const known = musicMetadataByTab.get(tabId);
@@ -350,7 +354,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // Keep exclusion checks stable if the player temporarily loses its byline or title.
     const tabId = sender.tab.id;
     if (message.applicationType === "youtubeMusic") {
-        const videoId = message.videoId?.split("&", 1)[0];
+        const videoId = normalizeVideoId(message.videoId);
         let known = musicMetadataByTab.get(tabId);
         if (videoId?.length !== 11) {
             // Unidentified samples can reveal an exclusion, never lift one.
