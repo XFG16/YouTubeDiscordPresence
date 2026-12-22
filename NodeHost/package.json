@@ -6,7 +6,7 @@
   "scripts": {
     "prestart": "node scripts/precompile.js",
     "start": "node src/app.js",
-    "test": "node --test ../tests/background.test.js ../tests/content.test.js test/ipc.test.js",
+    "test": "node --test ../tests/background.test.js ../tests/content.test.js ../tests/presence-links.test.js test/ipc.test.js",
     "postinstall": "patch-package --error-on-fail",
     "precompile": "patch-package --error-on-fail && node scripts/precompile.js",
     "compile": "npx pkg -t node14-win . -o src/YTDPwin.exe",

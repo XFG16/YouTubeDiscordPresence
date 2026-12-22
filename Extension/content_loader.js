@@ -19,6 +19,7 @@ window.addEventListener("SendToLoader", function (message) {
         author: message.detail.author,
         musicTitle: message.detail.musicTitle,
         musicArtists: message.detail.musicArtists,
+        musicArtistUrl: message.detail.musicArtistUrl,
         album: message.detail.album,
         timeLeft: message.detail.timeLeft,
         duration: message.detail.duration,

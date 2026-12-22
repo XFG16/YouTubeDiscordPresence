@@ -53,6 +53,8 @@ let settings = {
 
     enableYouTube: true,
     enableYouTubeMusic: true,
+    enableTitleLink: false,
+    enableChannelLink: false,
     youtubeMusicStatus: "title",
     enableVideoButton: true,
     enableChannelButton: true,
@@ -339,6 +341,10 @@ chrome.storage.onChanged.addListener(function (changes, namespace) {
             console.log("the key {", key, "} has been changed from", oldValue, "to", newValue)
         }
         settings[key] = newValue;
+        // Refresh links even when playback hasn't changed.
+        if (oldValue !== newValue && ["enableTitleLink", "enableChannelLink", "enableChannelButton", "useThumbnailIcon"].includes(key)) {
+            previousMessage = {};
+        }
     }
 });
 
@@ -396,6 +402,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             currentMessage.author = message.author;
             currentMessage.musicTitle = message.musicTitle;
             currentMessage.musicArtists = message.musicArtists;
+            currentMessage.musicArtistUrl = message.musicArtistUrl;
             currentMessage.album = message.album;
             currentMessage.timeLeft = message.timeLeft;
             currentMessage.duration = message.duration;
@@ -436,6 +443,27 @@ function truncatePresenceText(text, limit = PRESENCE_TEXT_LIMIT) {
 }
 
 // FOR 1.5.2 OR ABOVE, ALL PRESENCE DATA WILL BE HANDLED AND SENT IN THE EXTENSION UNDER presenceData. OTHER OBJECT KEY PAIRS ARE FOR BACKWARDS COMPATIBILITY
+
+// Page events can supply these values. Only link to YouTube watch and channel pages.
+function getWatchLink(videoId, applicationType) {
+    const match = typeof videoId === "string" && videoId.match(/^([\w-]{11})(?:[&#]|$)/);
+    if (!match) return null;
+    const host = applicationType === "youtubeMusic" ? "music.youtube.com" : "www.youtube.com";
+    return `https://${host}/watch?v=${match[1]}`;
+}
+
+function getChannelLink(value) {
+    if (typeof value !== "string") return null;
+    try {
+        const url = new URL(value);
+        if (!["https://www.youtube.com", "https://music.youtube.com", "https://youtube.com"].includes(url.origin)) return null;
+        if (!/^\/(?:@|(?:channel|user|c)\/)[^/]+\/?$/.test(url.pathname)) return null;
+        if (/^\/channel\/undefined\/?$/.test(url.pathname)) return null;
+        return url.origin + url.pathname;
+    } catch {
+        return null;
+    }
+}
 
 function generatePresenceData() {
     const isYouTubeMusic = currentMessage.applicationType == "youtubeMusic";
@@ -513,12 +541,6 @@ function generatePresenceData() {
             });
         }
     }
-    if (settings.enableChannelButton && currentMessage.channelUrl && !currentMessage.channelUrl.endsWith("undefined")) {
-        buttonsData.push({
-            label: "View Channel",
-            url: currentMessage.channelUrl
-        });
-    }
 
     let presenceData = {
         details: truncatePresenceText(paddedTitle),
@@ -547,6 +569,18 @@ function generatePresenceData() {
             const statusTitle = truncatePresenceText(songTitle, textBudget - statusArtist.length);
             presenceData.details = statusTitle + separator + statusArtist;
         }
+    }
+    const watchLink = getWatchLink(currentMessage.videoId, currentMessage.applicationType);
+    if (settings.enableTitleLink && watchLink) {
+        presenceData.details_url = watchLink;
+    }
+    const artistLink = isYouTubeMusic && currentMessage.musicArtists && getChannelLink(currentMessage.musicArtistUrl);
+    const channelLink = artistLink || getChannelLink(currentMessage.channelUrl);
+    if (settings.enableChannelLink && channelLink) {
+        presenceData.state_url = channelLink;
+    }
+    if (settings.enableChannelButton && channelLink) {
+        buttonsData.push({ label: "View Channel", url: channelLink });
     }
     if (buttonsData.length > 0) {
         presenceData.buttons = buttonsData;
@@ -610,10 +644,14 @@ let pipeInterval = setInterval(function () {
         1000 * (previousMessage.timeLeft - currentMessage.timeLeft) < 2 * NORMAL_MESSAGE_DELAY;
     const youtubeMusicStatus = currentMessage.applicationType == "youtubeMusic" ? settings.youtubeMusicStatus : null;
     const musicTitle = youtubeMusicStatus == "titleAndArtist" ? currentMessage.musicTitle : null;
-    if (!(previousMessage.title == currentMessage.title &&
+    if (!(previousMessage.applicationType === currentMessage.applicationType &&
+        previousMessage.videoId === currentMessage.videoId &&
+        previousMessage.channelUrl === currentMessage.channelUrl &&
+        previousMessage.title == currentMessage.title &&
         previousMessage.author == currentMessage.author &&
         previousMessage.musicTitle == musicTitle &&
         previousMessage.musicArtists == currentMessage.musicArtists &&
+        previousMessage.musicArtistUrl === currentMessage.musicArtistUrl &&
         previousMessage.youtubeMusicStatus == youtubeMusicStatus &&
         previousMessage.album == currentMessage.album &&
         previousMessage.thumbnailUrl == currentMessage.thumbnailUrl &&
@@ -627,11 +665,15 @@ let pipeInterval = setInterval(function () {
         assertNativeExistence(updateCallback);
     }
 
+    previousMessage.applicationType = currentMessage.applicationType;
+    previousMessage.videoId = currentMessage.videoId;
+    previousMessage.channelUrl = currentMessage.channelUrl;
     previousMessage.lastUpdated = lastUpdated;
     previousMessage.title = currentMessage.title;
     previousMessage.author = currentMessage.author;
     previousMessage.musicTitle = musicTitle;
     previousMessage.musicArtists = currentMessage.musicArtists;
+    previousMessage.musicArtistUrl = currentMessage.musicArtistUrl;
     previousMessage.youtubeMusicStatus = youtubeMusicStatus;
     previousMessage.album = currentMessage.album;
     previousMessage.timeLeft = currentMessage.timeLeft;

@@ -29,14 +29,16 @@ test("Music sends available exclusion fields without looking up a missing video 
     }]);
 });
 
-test("Music recovers a late album in a narrow player and prefers the expanded player link", async () => {
-    let poll, albumLink = null;
+test("Music tracks album and artist links as the player layout changes", async () => {
+    let poll, albumLink = null, artistLink = null;
     const album = "First Band On The Moon";
+    const artistUrl = "https://music.youtube.com/channel/UC8Qd_AQogYoq1Fqy0YaJ06g";
+    const artistUrls = [];
     const albums = [];
     const metadata = { album: "" };
     const byline = {
         textContent: "The Cardigans",
-        querySelector: selector => selector.includes("browse/MPRE") ? albumLink : null
+        querySelector: selector => selector.includes("browse/MPRE") ? albumLink : artistLink
     };
     const player = {
         getPlayerState: () => 1,
@@ -53,7 +55,10 @@ test("Music recovers a late album in a narrow player and prefers the expanded pl
         navigator: { mediaSession: { metadata } },
         window: {
             location: { href: player.getVideoUrl() },
-            dispatchEvent: event => albums.push(event.detail.album)
+            dispatchEvent(event) {
+                albums.push(event.detail.album);
+                artistUrls.push(event.detail.musicArtistUrl);
+            }
         },
         CustomEvent: class { constructor(type, options) { this.detail = options.detail; } },
         setInterval(fn) { poll = fn; },
@@ -69,13 +74,17 @@ test("Music recovers a late album in a narrow player and prefers the expanded pl
     metadata.album = album;
     await sample();
     byline.textContent = "The Cardigans • First Band On The Moon • 1996";
+    artistLink = { textContent: "The Cardigans", href: artistUrl };
     albumLink = { textContent: album };
     metadata.album = "Previous album";
     await sample();
     albumLink = null;
     metadata.album = "";
     await sample();
-    assert.deepEqual(albums, [null, album, album, album]);
+    byline.textContent = "The Cardigans & Another Artist";
+    await sample();
+    assert.deepEqual(albums, [null, album, album, album, null]);
+    assert.deepEqual(artistUrls, [null, null, artistUrl, artistUrl, null]);
 });
 
 for (const source of ["oEmbed", "page fallback"]) {

@@ -308,6 +308,18 @@ function initializeDocument(tab) {
         handleSwitchStatusAndStorage(result.enableYouTubeMusic, status, null);
     });
 
+    // CLICKABLE LINKS
+    for (const input of document.querySelectorAll("input.presenceLink")) {
+        const status = input.closest(".settingsOption").querySelector(".switchStatus");
+        chrome.storage.sync.get(input.name, function (result) {
+            input.checked = result[input.name] === true;
+            handleSwitchStatusAndStorage(input.checked, status, null);
+        });
+        input.addEventListener("change", function () {
+            handleSwitchStatusAndStorage(input.checked, status, input.name);
+        });
+    }
+
     const youtubeMusicStatus = document.getElementById("youtubeMusicStatus");
     chrome.storage.sync.get("youtubeMusicStatus", function (result) {
         youtubeMusicStatus.value = result.youtubeMusicStatus;

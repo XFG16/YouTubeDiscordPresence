@@ -154,6 +154,7 @@ function handleYouTubeData() {
     documentData.album = null;
     documentData.musicTitle = null;
     documentData.musicArtists = null;
+    documentData.musicArtistUrl = null;
     if (documentData.applicationType == "youtubeMusic") {
         const mediaMetadata = navigator.mediaSession?.metadata;
         const trackTitle = document.querySelector('.title.ytmusic-player-bar, .ytmusicTrackInfoTitle');
@@ -169,6 +170,10 @@ function handleYouTubeData() {
                 detail: { applicationType, videoId, musicTitle, musicArtists }
             }));
             return;
+        }
+        const artistLink = byline?.querySelector('a[href*="channel/"]');
+        if (artistLink && artistLink.textContent.trim().replace(/\s+/g, " ") === documentData.musicArtists) {
+            documentData.musicArtistUrl = artistLink.href;
         }
         const albumLink = byline?.querySelector('a[href*="browse/MPRE"], a[href*="list=OLAK5uy"]');
         documentData.album = albumLink?.textContent.trim() || mediaMetadata?.album?.trim() ||
