@@ -41,8 +41,6 @@ Still confused? Watch the **installation tutorial** on YouTube using [**<ins>thi
 
 ## Troubleshooting/Known Issues
 
-- The `Listen Along` and `View Channel` buttons in the rich presence don't show when looking at your own profile, but it will show for others. See the example image above. This is a Discord [**<ins>limitation</ins>**](https://github.com/discordjs/RPC/issues/180#issuecomment-2313232518).
-
 - YouTubeDiscordPresence only works with the desktop application of Discord, **not the browser version.**
 
 - Ensure that the `Share my activity` setting under `Activity Privacy` is **turned on**.
