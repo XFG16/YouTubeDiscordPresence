@@ -754,14 +754,16 @@ function initializeDiscordAccountSelection() {
             const selectedId = result.discordAccountId || "";
             const accounts = result.discordAccounts || [];
             select.replaceChildren(new Option("All clients", ""));
-            for (const account of accounts) {
-                select.add(new Option(account.name, account.id));
+            select.disabled = accounts.length < 2 && !selectedId;
+            if (!select.disabled) {
+                for (const account of accounts) {
+                    select.add(new Option(account.name, account.id));
+                }
             }
             if (selectedId && !accounts.some(account => account.id === selectedId)) {
                 select.add(new Option("Selected account (offline)", selectedId));
             }
             select.value = selectedId;
-            select.disabled = !accounts.length && !selectedId;
 
             help.textContent = "";
             if (result.isNativeConnected && !accounts.length) {
