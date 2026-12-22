@@ -132,41 +132,8 @@ function sendDocumentData() {
 function getMusicByline() {
     return document.querySelector('yt-formatted-string.byline.ytmusic-player-bar') ||
         document.querySelector('.subtitle.ytmusic-player-bar yt-formatted-string.byline') ||
-        document.querySelector('ytmusic-player-bar .byline');
-}
-
-function extractAlbumFromDOM(byline) {
-    if (navigator.mediaSession && navigator.mediaSession.metadata && navigator.mediaSession.metadata.album) {
-        return navigator.mediaSession.metadata.album;
-    }
-
-    if (byline) {
-        let links = byline.querySelectorAll("a");
-        for (let i = 0; i < links.length; i++) {
-            let href = links[i].getAttribute("href") || links[i].href || "";
-            if (href.includes("browse/MPREb") || href.includes("list=OLAK5uy")) {
-                return links[i].innerText.trim();
-            }
-        }
-
-        if (links.length >= 2) {
-            let lastLink = links[links.length - 1];
-            let href = lastLink.getAttribute("href") || lastLink.href || "";
-            if (!href.includes("channel/") && !href.includes("/browse/UC")) {
-                return lastLink.innerText.trim();
-            }
-        }
-    }
-
-    let queueItem = document.querySelector("ytmusic-player-queue-item[play-button-state='playing'], ytmusic-player-queue-item[selected]");
-    if (queueItem) {
-        let queueAlbum = queueItem.querySelector(".byline a[href*='browse/MPREb'], .byline a[href*='list=OLAK5uy']");
-        if (queueAlbum && queueAlbum.innerText) {
-            return queueAlbum.innerText.trim();
-        }
-    }
-
-    return null;
+        document.querySelector('ytmusic-player-bar .byline') ||
+        document.querySelector('.ytmusicTrackInfoByline');
 }
 
 function isPlaying() {
@@ -192,8 +159,7 @@ function handleYouTubeData() {
         const trackTitle = document.querySelector('.title.ytmusic-player-bar, .ytmusicTrackInfoTitle');
         documentData.musicTitle = trackTitle?.textContent.trim() || mediaMetadata?.title?.trim() || null;
         const byline = getMusicByline();
-        const artistByline = byline || document.querySelector('.ytmusicTrackInfoByline');
-        const artistText = artistByline?.textContent.split("•", 1)[0];
+        const [artistText, albumText, year] = byline?.textContent.split("•") || [];
         documentData.musicArtists = artistText?.trim().replace(/\s+/g, " ") ||
             mediaMetadata?.artist?.trim() || null;
         if (videoId?.length !== 11) {
@@ -204,7 +170,9 @@ function handleYouTubeData() {
             }));
             return;
         }
-        documentData.album = extractAlbumFromDOM(byline);
+        const albumLink = byline?.querySelector('a[href*="browse/MPRE"], a[href*="list=OLAK5uy"]');
+        documentData.album = albumLink?.textContent.trim() || mediaMetadata?.album?.trim() ||
+            (/^\d{4}$/.test(year?.trim()) && albumText?.trim()) || null;
     }
 
     documentData.thumbnailUrl = `https://i.ytimg.com/vi/${documentData.videoId}/mqdefault.jpg`;

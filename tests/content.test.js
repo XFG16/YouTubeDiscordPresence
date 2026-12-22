@@ -29,6 +29,55 @@ test("Music sends available exclusion fields without looking up a missing video 
     }]);
 });
 
+test("Music recovers a late album in a narrow player and prefers the expanded player link", async () => {
+    let poll, albumLink = null;
+    const album = "First Band On The Moon";
+    const albums = [];
+    const metadata = { album: "" };
+    const byline = {
+        textContent: "The Cardigans",
+        querySelector: selector => selector.includes("browse/MPRE") ? albumLink : null
+    };
+    const player = {
+        getPlayerState: () => 1,
+        getVideoUrl: () => "https://music.youtube.com/watch?v=MX5DhzuwLfc",
+        getDuration: () => 230,
+        getCurrentTime: () => 10,
+        querySelector: () => null
+    };
+    runInNewContext(content, {
+        document: {
+            getElementById: () => player,
+            querySelector: selector => selector.includes(".byline") ? byline : null
+        },
+        navigator: { mediaSession: { metadata } },
+        window: {
+            location: { href: player.getVideoUrl() },
+            dispatchEvent: event => albums.push(event.detail.album)
+        },
+        CustomEvent: class { constructor(type, options) { this.detail = options.detail; } },
+        setInterval(fn) { poll = fn; },
+        fetch: async () => ({ ok: true, json: async () => ({ title: "Step On Me", author_name: "The Cardigans" }) })
+    });
+
+    async function sample() {
+        poll();
+        await new Promise(resolve => setImmediate(resolve));
+    }
+
+    await sample();
+    metadata.album = album;
+    await sample();
+    byline.textContent = "The Cardigans • First Band On The Moon • 1996";
+    albumLink = { textContent: album };
+    metadata.album = "Previous album";
+    await sample();
+    albumLink = null;
+    metadata.album = "";
+    await sample();
+    assert.deepEqual(albums, [null, album, album, album]);
+});
+
 for (const source of ["oEmbed", "page fallback"]) {
     test(`delayed ${source} data only publishes for the same playing video`, async () => {
         let poll, state = 1, videoId = "abcdefghijk";

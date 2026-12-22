@@ -52,6 +52,15 @@ function startBackground(settings = {}) {
     };
 }
 
+test("late album metadata replaces the title in Discord hover text during playback", () => {
+    const app = startBackground();
+    app.play({ album: null });
+    app.tick();
+    app.play({ album: "Album", timeLeft: 119 });
+    app.tick();
+    assert.deepEqual(app.sent.map(message => message.presenceData.assets.large_text), ["Track", "Album"]);
+});
+
 test("disabling a tab or app prevents replay on a new account", () => {
     for (const [key, value, applicationType] of [
         ["tabEnabledList", { 1: false }, "youtubeMusic"],
