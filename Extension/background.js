@@ -232,11 +232,18 @@ function saveStorageKey(key, value) {
 
 function getVideoId(value) {
     const link = value.trim().replace(/^(?:https?:)?\/\//i, "");
-    if (!/^(?:[\w-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(link)) return null;
-    const url = new URL("https://" + link);
+    if (!link.includes("/")) return null;
+    let url;
+    try {
+        url = new URL("https://" + link);
+    } catch {
+        return null;
+    }
+    const host = url.hostname.replace(/\.$/, "");
+    if (!/^(?:[\w-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtu\.be)$/.test(host)) return null;
     let id;
-    if (url.hostname.endsWith("youtu.be")) id = url.pathname.split("/")[1];
-    else if (/^\/watch\/?$/.test(url.pathname)) id = url.searchParams.get("v");
+    if (host.endsWith("youtu.be")) id = url.pathname.split("/")[1];
+    else if (/^\/watch\/?$/.test(url.pathname)) id = url.searchParams.get("v")?.split("?", 1)[0];
     else id = url.pathname.match(/^\/(?:shorts|live|embed|v|u\/\w+)\/([^/]+)/)?.[1];
     return id?.length === 11 ? id : null;
 }

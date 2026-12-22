@@ -103,6 +103,38 @@ test("video filters preserve leading v and accept shared YouTube URL formats", (
     assert.equal(allowed.sent[0]?.jsVideoUrl, "https://youtube.com/watch?v=" + videoId);
 });
 
+for (const link of [
+    "https://www.youtube.com:443/watch?v=abcdefghijk",
+    "youtube.com./watch?v=abcdefghijk",
+    "https://www.youtube.com/watch?v=abcdefghijk?si=test",
+    "https://youtu.be./abcdefghijk"
+]) {
+    test(`video exclusions and inclusions recognize ${link}`, () => {
+        const blocked = startBackground({ enableExclusions: true, videoExclusionsList: [link] });
+        blocked.play();
+        blocked.tick();
+        assert.equal(blocked.sent.length, 0);
+
+        const allowed = startBackground({ enableInclusions: true, videoInclusionsList: [link] });
+        allowed.play();
+        allowed.tick();
+        assert.equal(allowed.sent.length, 1);
+    });
+}
+
+test("invalid links and unrelated hosts cannot match by video ID", () => {
+    const app = startBackground({ enableInclusions: true, videoInclusionsList: [
+        "A title with spaces",
+        "https://youtube.com:bad/watch?v=abcdefghijk",
+        "https://notyoutube.com/watch?v=abcdefghijk",
+        "https://youtube.com.example.org/watch?v=abcdefghijk",
+        "https://youtu.be@example.org/abcdefghijk"
+    ] });
+    app.play();
+    app.tick();
+    assert.equal(app.sent.length, 0);
+});
+
 test("late artist exclusion clears the active track before an account switch", () => {
     const app = startBackground({ enableExclusions: true, videoExclusionsList: ["Artist"] });
     app.play();
