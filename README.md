@@ -9,9 +9,9 @@
 
 **YouTubeDiscordPresence** (YTDP) is a desktop application and browser extension used to create a detailed rich presence for YouTube and YouTube Music on Discord. Only **Windows (x64)** is supported, although more operating systems may be supported in the future.
 
-<br>
+<img height="40px" src="Screenshots/memberListStatus.png">
 
-<img height="300px" src="Screenshots/newUiExample.png">
+<img height="120px" src="Screenshots/musicPresence.png">
 
 ---
 
