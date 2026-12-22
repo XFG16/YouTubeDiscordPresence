@@ -62,6 +62,23 @@ test("music links open YouTube Music and static icons remain unlinked", () => {
     assert.equal(data.buttons[0].label, "Listen Along");
 });
 
+test("artist links respect the channel switch, playback source and destination checks", () => {
+    const song = { applicationType: "youtubeMusic", musicArtists: "Singer",
+        musicArtistUrl: "https://music.youtube.com/channel/UC9vrvNSL3xcWGSkV86REBSg" };
+    const buttonOnly = activity({}, song);
+    assert.equal(buttonOnly.state_url, undefined);
+    assert.equal(buttonOnly.buttons[1].url, song.musicArtistUrl);
+    assert.equal(activity(links, { ...song, applicationType: "youtube" }).state_url, video.channelUrl);
+    for (const musicArtistUrl of ["https://example.org/channel/artist", "https://music.youtube.com/browse/MPREb_album"]) {
+        const fallback = activity(links, { ...song, musicArtistUrl });
+        assert.equal(fallback.state_url, video.channelUrl);
+        assert.equal(fallback.buttons[1].url, video.channelUrl);
+    }
+    const linkOnly = activity({ ...links, enableChannelButton: false }, song);
+    assert.equal(linkOnly.state_url, song.musicArtistUrl);
+    assert.equal(linkOnly.buttons.length, 1);
+});
+
 test("live thumbnail can be linked alone", () => {
     const data = activity({ enableThumbnailLink: true }, { timeLeft: -1 });
     assert.equal(data.assets.large_url, watch);
@@ -73,6 +90,7 @@ test("live thumbnail can be linked alone", () => {
 test("channel handles can end with undefined", () => {
     const channelUrl = "https://www.youtube.com/@coderundefined";
     assert.equal(activity(links, { channelUrl }).state_url, channelUrl);
+    assert.equal(activity(links, { channelUrl }).buttons[1].url, channelUrl);
 });
 
 test("invalid or missing destinations are omitted from inline links", () => {
@@ -81,6 +99,7 @@ test("invalid or missing destinations are omitted from inline links", () => {
         "https://www.youtube.com/channel/undefined/?ref=abc"]) {
         const data = activity(links, { channelUrl, videoId: null });
         assert.equal(data.state_url, undefined);
+        assert.equal(data.buttons.some(button => button.label === "View Channel"), false);
         assert.equal(data.details_url, undefined);
         assert.equal(data.assets.large_url, undefined);
     }

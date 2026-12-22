@@ -52,7 +52,7 @@ function startBackground(settings = {}) {
     };
 }
 
-test("channel links follow the visible Music artist and refresh during playback", () => {
+test("Music keeps the artist name when linking to the uploader and respects both switches", () => {
     const app = startBackground({ youtubeMusicStatus: "artist", enableChannelLink: true });
     const channelUrl = "https://www.youtube.com/@label";
     app.play({ channelUrl });
@@ -63,7 +63,7 @@ test("channel links follow the visible Music artist and refresh during playback"
     app.tick();
     const song = app.sent[1].presenceData;
     assert.equal(song.state, "Singer");
-    assert.equal(song.state_url, undefined);
+    assert.equal(song.state_url, channelUrl);
     assert.equal(song.buttons[1].url, channelUrl);
 
     app.play({ channelUrl, musicArtists: "Label", timeLeft: 118 });
@@ -73,6 +73,29 @@ test("channel links follow the visible Music artist and refresh during playback"
     app.play({ channelUrl, musicArtists: "Label", timeLeft: 117 });
     app.tick();
     assert.equal(app.sent[3].presenceData.state_url, undefined);
+    assert.equal(app.sent[3].presenceData.buttons[1].url, channelUrl);
+    app.setSetting("enableChannelButton", false);
+    app.play({ channelUrl, musicArtists: "Label", timeLeft: 116 });
+    app.tick();
+    assert.equal(app.sent[4].presenceData.buttons.length, 1);
+});
+
+test("a late Music artist link updates both the name and View Channel", () => {
+    const app = startBackground({ enableChannelLink: true });
+    const song = { musicArtists: "BTS", author: "HYBE LABELS", channelUrl: "https://www.youtube.com/@HYBELABELS" };
+    const musicArtistUrl = "https://music.youtube.com/channel/UC9vrvNSL3xcWGSkV86REBSg";
+    app.play(song);
+    app.tick();
+    app.play({ ...song, musicArtistUrl, timeLeft: 119 });
+    app.tick();
+    app.play({ ...song, timeLeft: 118 });
+    app.tick();
+    assert.deepEqual(app.sent.map(message => message.presenceData.state_url), [song.channelUrl, musicArtistUrl, song.channelUrl]);
+    assert.equal(app.sent[1].presenceData.state, "by BTS");
+    for (const { presenceData } of app.sent) {
+        const button = presenceData.buttons.find(button => button.label === "View Channel");
+        assert.equal(button?.url, presenceData.state_url);
+    }
 });
 
 test("late album metadata replaces the title in Discord hover text during playback", () => {

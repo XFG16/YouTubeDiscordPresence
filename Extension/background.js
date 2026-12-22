@@ -343,7 +343,7 @@ chrome.storage.onChanged.addListener(function (changes, namespace) {
         }
         settings[key] = newValue;
         // Refresh links even when playback hasn't changed.
-        if (oldValue !== newValue && ["enableTitleLink", "enableChannelLink", "enableThumbnailLink", "useThumbnailIcon"].includes(key)) {
+        if (oldValue !== newValue && ["enableTitleLink", "enableChannelLink", "enableChannelButton", "enableThumbnailLink", "useThumbnailIcon"].includes(key)) {
             previousMessage = {};
         }
     }
@@ -403,6 +403,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             currentMessage.author = message.author;
             currentMessage.musicTitle = message.musicTitle;
             currentMessage.musicArtists = message.musicArtists;
+            currentMessage.musicArtistUrl = message.musicArtistUrl;
             currentMessage.album = message.album;
             currentMessage.timeLeft = message.timeLeft;
             currentMessage.duration = message.duration;
@@ -541,12 +542,6 @@ function generatePresenceData() {
             });
         }
     }
-    if (settings.enableChannelButton && currentMessage.channelUrl && !currentMessage.channelUrl.endsWith("undefined")) {
-        buttonsData.push({
-            label: "View Channel",
-            url: currentMessage.channelUrl
-        });
-    }
 
     let presenceData = {
         details: truncatePresenceText(paddedTitle),
@@ -583,9 +578,13 @@ function generatePresenceData() {
     if (settings.enableThumbnailLink && settings.useThumbnailIcon && assetsData.large_image && watchLink) {
         assetsData.large_url = watchLink;
     }
-    if (settings.enableChannelLink && author && author === currentMessage.author) {
-        const channelLink = getChannelLink(currentMessage.channelUrl);
-        if (channelLink) presenceData.state_url = channelLink;
+    const artistLink = isYouTubeMusic && currentMessage.musicArtists && getChannelLink(currentMessage.musicArtistUrl);
+    const channelLink = artistLink || getChannelLink(currentMessage.channelUrl);
+    if (settings.enableChannelLink && channelLink) {
+        presenceData.state_url = channelLink;
+    }
+    if (settings.enableChannelButton && channelLink) {
+        buttonsData.push({ label: "View Channel", url: channelLink });
     }
     if (buttonsData.length > 0) {
         presenceData.buttons = buttonsData;
@@ -656,6 +655,7 @@ let pipeInterval = setInterval(function () {
         previousMessage.author == currentMessage.author &&
         previousMessage.musicTitle == musicTitle &&
         previousMessage.musicArtists == currentMessage.musicArtists &&
+        previousMessage.musicArtistUrl === currentMessage.musicArtistUrl &&
         previousMessage.youtubeMusicStatus == youtubeMusicStatus &&
         previousMessage.album == currentMessage.album &&
         previousMessage.thumbnailUrl == currentMessage.thumbnailUrl &&
@@ -677,6 +677,7 @@ let pipeInterval = setInterval(function () {
     previousMessage.author = currentMessage.author;
     previousMessage.musicTitle = musicTitle;
     previousMessage.musicArtists = currentMessage.musicArtists;
+    previousMessage.musicArtistUrl = currentMessage.musicArtistUrl;
     previousMessage.youtubeMusicStatus = youtubeMusicStatus;
     previousMessage.album = currentMessage.album;
     previousMessage.timeLeft = currentMessage.timeLeft;
