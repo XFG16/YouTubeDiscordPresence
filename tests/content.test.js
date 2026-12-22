@@ -31,7 +31,8 @@ test("Music sends available exclusion fields without looking up a missing video 
 
 for (const source of ["oEmbed", "page fallback"]) {
     test(`delayed ${source} data only publishes for the same playing video`, async () => {
-        let poll, respond, state = 1, videoId = "abcdefghijk";
+        let poll, state = 1, videoId = "abcdefghijk";
+        const requests = [];
         const sent = [];
         const player = {
             getPlayerState: () => state,
@@ -47,15 +48,15 @@ for (const source of ["oEmbed", "page fallback"]) {
             },
             window: {
                 location: { href: player.getVideoUrl() },
-                dispatchEvent: event => sent.push(event.detail.title)
+                dispatchEvent: event => sent.push({ ...event.detail })
             },
             CustomEvent: class { constructor(type, options) { this.detail = options.detail; } },
             setInterval(fn) { poll = fn; },
-            fetch: () => new Promise(resolve => { respond = resolve; })
+            fetch: url => new Promise(respond => requests.push({ url, respond }))
         });
 
         async function finishRequest() {
-            respond({ ok: source === "oEmbed", json: async () => ({ title: "API title", author_name: "Channel" }) });
+            requests.shift().respond({ ok: source === "oEmbed", json: async () => ({ title: "API title", author_name: "Channel" }) });
             await new Promise(resolve => setImmediate(resolve));
         }
 
@@ -70,9 +71,17 @@ for (const source of ["oEmbed", "page fallback"]) {
         await finishRequest();
         assert.deepEqual(sent, []);
 
-        poll();
         videoId += "&list=playlist";
+        poll();
+        videoId = "12345678901#t=60";
+        poll();
         await finishRequest();
-        assert.deepEqual(sent, [source === "oEmbed" ? "API title" : "Page title"]);
+        assert.equal(sent.length, 1);
+        assert.equal(sent[0].title, source === "oEmbed" ? "API title" : "Page title");
+        assert.equal(sent[0].videoId, "12345678901");
+        assert.equal(sent[0].thumbnailUrl, "https://i.ytimg.com/vi/12345678901/mqdefault.jpg");
+        assert.ok(requests[0].url.endsWith("v%3D12345678901&format=json"));
+        await finishRequest();
+        assert.equal(sent.length, 2);
     });
 }

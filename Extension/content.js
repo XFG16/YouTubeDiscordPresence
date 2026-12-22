@@ -8,8 +8,6 @@ https://github.com/XFG16/YouTubeDiscordPresence
 (function() {
 // MAIN VARIABLE INITIALIZATION
 const LOGGING = false;
-const VIDEO_ID_SEPARATOR_KEY = "v=";
-const PLAYLIST_SEPRATOR_KEY = "&";
 const NORMAL_MESSAGE_DELAY = 1000;
 
 const AD_SELECTOR = "div.ytp-ad-player-overlay-instream-info"; // DOCUMENT; THIS HAS TO BE DONE BECAUSE IF AN AD PLAYS IN THE MIDDLE OF A VIDEO, THEN GETPLAYERSTATE WILL STILL RETURN 1
@@ -35,10 +33,7 @@ if (LOGGING) {
 // GET VIDEO ID FROM LINK FROM videoPlayer.getVideoUrl()
 
 function getVideoId(url) {
-    if (url.includes(VIDEO_ID_SEPARATOR_KEY)) {
-        return url.split(VIDEO_ID_SEPARATOR_KEY)[1]
-    }
-    return null;
+    return url.match(/^[^#]*?[?&]v=([^&#?]+)/)?.[1] ?? null;
 }
 
 // WEB REQUEST FOR VIDEO DATA (https://stackoverflow.com/questions/2499567/how-to-make-a-json-call-to-an-url/2499647#2499647)
@@ -155,9 +150,7 @@ function isPlaying() {
 }
 
 function isCurrentPlayback(videoId) {
-    if (!isPlaying() || documentData.videoId !== videoId) return false;
-    const currentId = getVideoId(videoPlayer.getVideoUrl());
-    return currentId?.split(/[&#?]/, 1)[0] === videoId?.split(/[&#?]/, 1)[0];
+    return isPlaying() && documentData.videoId === videoId && getVideoId(videoPlayer.getVideoUrl()) === videoId;
 }
 
 // SEPARATE FUNCTION FOR LIVESTREAM DATA OR MINIPLAYERS THAT INCLUDE THE AUTHOR
